@@ -355,6 +355,10 @@
     margin-bottom: 1.75rem;
 }
 
+.admin-section--dashboard-stats {
+    margin-bottom: 0;
+}
+
 .admin-section-heading {
     margin-bottom: 0.9rem;
 }
@@ -383,8 +387,7 @@
     box-shadow: var(--sx-shadow);
 }
 
-.admin-stat-icon,
-.admin-quick-icon {
+.admin-stat-icon {
     display: grid;
     place-items: center;
     border-radius: 14px;
@@ -420,84 +423,25 @@
     color: #9ca3af;
 }
 
-/* Màu icon dùng chung cho thẻ thống kê và truy cập nhanh */
-.admin-stat-icon--categories,
-.admin-quick-icon--categories {
+/* Màu icon cho thẻ thống kê */
+.admin-stat-icon--categories {
     color: #1d6fd8;
     background: #e8f1ff;
 }
 
-.admin-stat-icon--products,
-.admin-quick-icon--products {
+.admin-stat-icon--products {
     color: #ea6a1f;
     background: #fff1e8;
 }
 
-.admin-stat-icon--users,
-.admin-quick-icon--users {
+.admin-stat-icon--users {
     color: #17945b;
     background: #e8f8ef;
 }
 
-.admin-stat-icon--orders,
-.admin-quick-icon--orders {
+.admin-stat-icon--orders {
     color: #7c3aed;
     background: #f1eaff;
-}
-
-/* ---------- Thẻ truy cập nhanh ---------- */
-
-.admin-quick-card {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    padding: 1.25rem;
-    background: var(--sx-bg);
-    border: 1px solid var(--sx-border);
-    border-radius: var(--sx-radius);
-    box-shadow: var(--sx-shadow);
-    transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.admin-quick-card:hover {
-    transform: translateY(-2px);
-    border-color: rgba(255, 77, 46, 0.45);
-    box-shadow: 0 14px 32px rgba(13, 27, 42, 0.1);
-}
-
-.admin-quick-icon {
-    width: 52px;
-    height: 52px;
-    font-size: 1.5rem;
-}
-
-.admin-quick-title {
-    margin: 0.9rem 0 0.35rem;
-    font-size: 1rem;
-    font-weight: 800;
-    color: var(--sx-primary);
-}
-
-.admin-quick-desc {
-    flex: 1;
-    margin: 0;
-    font-size: 0.85rem;
-    line-height: 1.55;
-    color: var(--sx-muted);
-}
-
-.admin-quick-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    margin-top: 1rem;
-    font-size: 0.84rem;
-    font-weight: 800;
-    color: var(--sx-accent);
-}
-
-.admin-quick-link:hover {
-    color: var(--sx-accent-dark);
 }
 
 /* ---------- Card & bảng ---------- */
@@ -1813,7 +1757,7 @@
 
 .admin-return-stats {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 1rem;
     margin-bottom: 1.25rem;
 }
@@ -1847,6 +1791,10 @@
     background: #22c55e;
 }
 
+.admin-return-stat-card--completed::after {
+    background: #3b82f6;
+}
+
 .admin-return-stat-card--rejected::after {
     background: #ef4444;
 }
@@ -1874,6 +1822,11 @@
 .admin-return-stat-card--accepted .admin-return-stat-card__icon {
     background: #dcfce7;
     color: #15803d;
+}
+
+.admin-return-stat-card--completed .admin-return-stat-card__icon {
+    background: #dbeafe;
+    color: #1d4ed8;
 }
 
 .admin-return-stat-card--rejected .admin-return-stat-card__icon {

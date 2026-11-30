@@ -502,8 +502,31 @@ class OrderModel extends BaseModel
 
     private function returnRequestCondition()
     {
-        return "(o.order_status IN ('return_request', 'return_accepted', 'return_rejected', 'returned') "
-             . "OR (o.return_reason IS NOT NULL AND TRIM(o.return_reason) <> ''))";
+        return "o.order_status IN ('return_request', 'return_accepted', 'return_rejected', 'returned')";
+    }
+
+    private function buildReturnFilterSql($keyword, $status, array &$params)
+    {
+        $sql = '';
+        $keyword = is_string($keyword) ? trim($keyword) : '';
+
+        if ($keyword !== '') {
+            if (ctype_digit($keyword) && !is_valid_phone($keyword)) {
+                $sql .= 'AND o.order_id = :order_id_exact ';
+                $params[':order_id_exact'] = (int) $keyword;
+            } else {
+                $sql .= 'AND (o.receiver_name LIKE :keyword OR o.phone LIKE :keyword OR u.username LIKE :keyword OR u.full_name LIKE :keyword) ';
+                $params[':keyword'] = '%' . $keyword . '%';
+            }
+        }
+
+        $status = is_string($status) ? trim($status) : '';
+        if (in_array($status, $this->returnStatuses(), true)) {
+            $sql .= 'AND o.order_status = :status ';
+            $params[':status'] = $status;
+        }
+
+        return $sql;
     }
 
     public function getReturnRequests($keyword = null, $status = null)
@@ -514,19 +537,7 @@ class OrderModel extends BaseModel
              . 'WHERE ' . $this->returnRequestCondition() . ' ';
 
         $params = [];
-        $keyword = is_string($keyword) ? trim($keyword) : '';
-
-        if ($keyword !== '') {
-            $sql .= 'AND (o.order_id = :order_id_exact OR o.receiver_name LIKE :keyword OR o.phone LIKE :keyword OR u.username LIKE :keyword OR u.full_name LIKE :keyword) ';
-            $params[':order_id_exact'] = (is_numeric($keyword) && !is_valid_phone($keyword)) ? (int) $keyword : -1;
-            $params[':keyword'] = '%' . $keyword . '%';
-        }
-
-        $status = is_string($status) ? trim($status) : '';
-        if (in_array($status, $this->returnStatuses(), true)) {
-            $sql .= 'AND o.order_status = :status ';
-            $params[':status'] = $status;
-        }
+        $sql .= $this->buildReturnFilterSql($keyword, $status, $params);
 
         $sql .= 'ORDER BY FIELD(o.order_status, \'return_request\', \'return_accepted\', \'return_rejected\', \'returned\'), o.order_id DESC';
 
@@ -543,26 +554,37 @@ class OrderModel extends BaseModel
         }
     }
 
-    public function getReturnStats()
+    public function getReturnStats($keyword = null, $status = null)
     {
         $sql = 'SELECT COUNT(*) AS total, '
              . 'SUM(CASE WHEN o.order_status = \'return_request\' THEN 1 ELSE 0 END) AS pending, '
              . 'SUM(CASE WHEN o.order_status = \'return_accepted\' THEN 1 ELSE 0 END) AS accepted, '
-             . 'SUM(CASE WHEN o.order_status = \'return_rejected\' THEN 1 ELSE 0 END) AS rejected '
+             . 'SUM(CASE WHEN o.order_status = \'return_rejected\' THEN 1 ELSE 0 END) AS rejected, '
+             . 'SUM(CASE WHEN o.order_status = \'returned\' THEN 1 ELSE 0 END) AS completed '
              . 'FROM ' . $this->table . ' o '
-             . 'WHERE ' . $this->returnRequestCondition();
+             . 'LEFT JOIN users u ON o.user_id = u.id '
+             . 'WHERE ' . $this->returnRequestCondition() . ' ';
+
+        $params = [];
+        $sql .= $this->buildReturnFilterSql($keyword, $status, $params);
 
         try {
-            $row = $this->pdo->query($sql)->fetch();
+            $statement = $this->pdo->prepare($sql);
+            foreach ($params as $key => $value) {
+                $statement->bindValue($key, $value);
+            }
+            $statement->execute();
+            $row = $statement->fetch();
         } catch (Throwable $e) {
             $row = null;
         }
 
         return [
-            'total'    => (int) ($row['total'] ?? 0),
-            'pending'  => (int) ($row['pending'] ?? 0),
-            'accepted' => (int) ($row['accepted'] ?? 0),
-            'rejected' => (int) ($row['rejected'] ?? 0),
+            'total'     => (int) ($row['total'] ?? 0),
+            'pending'   => (int) ($row['pending'] ?? 0),
+            'accepted'  => (int) ($row['accepted'] ?? 0),
+            'rejected'  => (int) ($row['rejected'] ?? 0),
+            'completed' => (int) ($row['completed'] ?? 0),
         ];
     }
 

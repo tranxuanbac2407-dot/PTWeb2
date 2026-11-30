@@ -4,7 +4,7 @@ require_once __DIR__ . '/../partials/guard.php';
 $keyword      = $keyword ?? '';
 $status       = $status ?? '';
 $requests     = $requests ?? [];
-$stats        = $stats ?? ['total' => 0, 'pending' => 0, 'accepted' => 0, 'rejected' => 0];
+$stats        = $stats ?? ['total' => 0, 'pending' => 0, 'accepted' => 0, 'rejected' => 0, 'completed' => 0];
 $flashSuccess = $flashSuccess ?? null;
 $flashError   = $flashError ?? null;
 
@@ -47,6 +47,11 @@ $statusLabels = [
             <span class="admin-return-stat-card__label">Đã chấp nhận hoàn hàng</span>
             <strong class="admin-return-stat-card__value"><?= (int) ($stats['accepted'] ?? 0) ?></strong>
         </div>
+        <div class="admin-return-stat-card admin-return-stat-card--completed">
+            <span class="admin-return-stat-card__icon"><i class="bi bi-arrow-return-left" aria-hidden="true"></i></span>
+            <span class="admin-return-stat-card__label">Hoàn tất hoàn hàng</span>
+            <strong class="admin-return-stat-card__value"><?= (int) ($stats['completed'] ?? 0) ?></strong>
+        </div>
         <div class="admin-return-stat-card admin-return-stat-card--rejected">
             <span class="admin-return-stat-card__icon"><i class="bi bi-x-circle-fill" aria-hidden="true"></i></span>
             <span class="admin-return-stat-card__label">Đã từ chối hoàn hàng</span>
@@ -72,7 +77,7 @@ $statusLabels = [
                     </div>
 
                     <div class="admin-search-field admin-search-field--filter">
-                        <select name="status" class="admin-form-input admin-select-filter" aria-label="Lọc theo trạng thái yêu cầu">
+                        <select name="status" class="admin-form-input admin-select-filter" aria-label="Lọc theo trạng thái yêu cầu" onchange="this.form.submit()">
                             <option value="" <?= $status === '' ? 'selected' : '' ?>>Tất cả yêu cầu</option>
                             <option value="return_request" <?= $status === 'return_request' ? 'selected' : '' ?>>Chờ xử lý hoàn hàng</option>
                             <option value="return_accepted" <?= $status === 'return_accepted' ? 'selected' : '' ?>>Đã chấp nhận hoàn hàng</option>
