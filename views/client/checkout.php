@@ -19,10 +19,47 @@ $totalAmount = $subtotal + $shippingFee;
 $flashError = $_SESSION['flash_error'] ?? null;
 unset($_SESSION['flash_error']);
 
+$checkoutFormData = $_SESSION['checkout_form_data'] ?? [];
+unset($_SESSION['checkout_form_data']);
+if (!is_array($checkoutFormData)) {
+    $checkoutFormData = [];
+}
+
+$addressSnapshot     = $addressSnapshot ?? null;
+$addressDataAvailable = is_array($addressSnapshot) && !empty($addressSnapshot['provinces']);
+$addressStale         = $addressDataAvailable && !empty($addressSnapshot['stale']);
+
 // Tự động điền dữ liệu nếu khách hàng đã đăng nhập
 $defaultName    = $currentUser['fullname'] ?? $currentUser['username'] ?? '';
 $defaultPhone   = $currentUser['phone'] ?? '';
 $defaultAddress = $currentUser['address'] ?? '';
+
+$oldValue = function ($key, $fallback = '') use ($checkoutFormData) {
+    if (array_key_exists($key, $checkoutFormData)) {
+        return (string) $checkoutFormData[$key];
+    }
+    if (isset($_POST[$key])) {
+        return (string) $_POST[$key];
+    }
+
+    return (string) $fallback;
+};
+
+$receiverValue = $oldValue('receiver_name', $defaultName);
+$phoneValue    = $oldValue('phone', $defaultPhone);
+$detailValue   = $oldValue('address_detail', $defaultAddress);
+$provinceValue = $oldValue('province_code');
+$wardValue     = $oldValue('ward_code');
+$provinceLabel = $oldValue('province_label');
+$wardLabel     = $oldValue('ward_label');
+$manualValue   = $oldValue('manual_address');
+$noteValue     = $oldValue('note');
+$paymentValue  = $oldValue('payment_method', 'cod');
+
+$addressManualAllowed = !empty($addressManualAllowed);
+$showManualBlock = $addressManualAllowed || !$addressDataAvailable;
+$showStructuredBlock = !$showManualBlock;
+$addressMode = $oldValue('address_mode', $showManualBlock ? 'manual' : 'structured');
 ?>
 
 <div class="checkout-page py-4">
@@ -72,7 +109,7 @@ $defaultAddress = $currentUser['address'] ?? '';
                                        id="receiver_name"
                                        name="receiver_name"
                                        placeholder="Ví dụ: Nguyễn Văn An"
-                                       value="<?= htmlspecialchars($_POST['receiver_name'] ?? $defaultName, ENT_QUOTES, 'UTF-8') ?>"
+                                        value="<?= htmlspecialchars($receiverValue, ENT_QUOTES, 'UTF-8') ?>"
                                        required>
                             </div>
 
@@ -88,19 +125,78 @@ $defaultAddress = $currentUser['address'] ?? '';
                                        maxlength="10"
                                        inputmode="numeric"
                                        title="Số điện thoại phải có đúng 10 chữ số, không chứa chữ cái, khoảng trắng hoặc ký tự đặc biệt."
-                                       value="<?= htmlspecialchars($_POST['phone'] ?? $defaultPhone, ENT_QUOTES, 'UTF-8') ?>"
+                                        value="<?= htmlspecialchars($phoneValue, ENT_QUOTES, 'UTF-8') ?>"
                                        required>
                                 <div class="form-text">Nhập đúng 10 chữ số (có thể bắt đầu bằng 0) để shipper liên hệ giao hàng.</div>
                             </div>
 
-                            <div class="col-12">
-                                <label for="shipping_address" class="form-label fw-semibold">Địa chỉ nhận hàng chi tiết <span class="text-danger">*</span></label>
+                            <input type="hidden" name="address_mode" id="address_mode" value="<?= htmlspecialchars($addressMode, ENT_QUOTES, 'UTF-8') ?>">
+                            <input type="hidden" name="province_label" id="province_label" value="<?= htmlspecialchars($provinceLabel, ENT_QUOTES, 'UTF-8') ?>">
+                            <input type="hidden" name="ward_label" id="ward_label" value="<?= htmlspecialchars($wardLabel, ENT_QUOTES, 'UTF-8') ?>">
+
+                            <div id="address-structured-block" class="col-12 <?= $showStructuredBlock ? '' : 'd-none' ?>">
+                                <div class="row g-3">
+                                    <div class="col-12">
+                                        <label for="address_detail" class="form-label fw-semibold">Số nhà, tên đường, ngõ... <span class="text-danger">*</span></label>
+                                        <input type="text"
+                                               class="form-control"
+                                               id="address_detail"
+                                               name="address_detail"
+                                               placeholder="Ví dụ: 12 Nguyễn Du, ngõ 5"
+                                               value="<?= htmlspecialchars($detailValue, ENT_QUOTES, 'UTF-8') ?>">
+                                        <div class="form-text">Nhập số nhà, tên đường hoặc mô tả cụ thể để shipper dễ tìm.</div>
+                                    </div>
+
+                                    <div class="col-12 col-md-6">
+                                        <label for="province_code" class="form-label fw-semibold">Tỉnh/Thành phố <span class="text-danger">*</span></label>
+                                        <select class="form-select" id="province_code" name="province_code">
+                                            <option value="">-- Chọn Tỉnh/Thành phố --</option>
+                                            <?php if ($addressDataAvailable): ?>
+                                                <?php foreach ($addressSnapshot['provinces'] as $province): ?>
+                                                    <?php $code = (string) ($province['code'] ?? ''); ?>
+                                                    <option value="<?= htmlspecialchars($code, ENT_QUOTES, 'UTF-8') ?>" <?= $code === $provinceValue ? 'selected' : '' ?>><?= htmlspecialchars((string) ($province['name'] ?? ''), ENT_QUOTES, 'UTF-8') ?></option>
+                                                <?php endforeach; ?>
+                                            <?php endif; ?>
+                                        </select>
+                                    </div>
+
+                                    <div class="col-12 col-md-6">
+                                        <label for="ward_code" class="form-label fw-semibold">Xã/Phường <span class="text-danger">*</span></label>
+                                        <select class="form-select" id="ward_code" name="ward_code" disabled>
+                                            <option value="">-- Chọn Xã/Phường --</option>
+                                            <?php if ($addressDataAvailable && $wardValue !== ''): ?>
+                                                <?php foreach ($addressSnapshot['wards_by_province'][$provinceValue] ?? [] as $ward): ?>
+                                                    <?php $code = (string) ($ward['code'] ?? ''); ?>
+                                                    <option value="<?= htmlspecialchars($code, ENT_QUOTES, 'UTF-8') ?>" <?= $code === $wardValue ? 'selected' : '' ?>><?= htmlspecialchars((string) ($ward['name'] ?? ''), ENT_QUOTES, 'UTF-8') ?></option>
+                                                <?php endforeach; ?>
+                                            <?php endif; ?>
+                                        </select>
+                                        <div id="address-loading" class="form-text d-none">Đang tải danh sách Xã/Phường...</div>
+                                    </div>
+                                </div>
+
+                                <?php if ($addressStale): ?>
+                                    <div class="alert alert-warning small mt-3 mb-0">Dữ liệu hành chính đang dùng bản lưu trước đó do API tạm thời không truy cập được.</div>
+                                <?php endif; ?>
+                            </div>
+
+                            <div id="address-manual-block" class="col-12 <?= $showManualBlock ? '' : 'd-none' ?>">
+                                <?php if ($showManualBlock): ?>
+                                    <div class="alert alert-warning small mb-2 address-fallback-message" role="alert">
+                                        <?php if ($addressDataAvailable): ?>
+                                            Thông tin địa chỉ đã nhập ở chế độ thủ công vẫn được giữ lại. Vui lòng kiểm tra và gửi lại đơn hàng.
+                                        <?php else: ?>
+                                            Không tải được danh sách Tỉnh/Thành phố và Xã/Phường. Vui lòng nhập đầy đủ địa chỉ giao hàng bên dưới để tiếp tục đặt hàng.
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endif; ?>
+                                <label for="manual_address" class="form-label fw-semibold">Địa chỉ giao hàng đầy đủ <span class="text-danger">*</span></label>
                                 <textarea class="form-control"
-                                          id="shipping_address"
-                                          name="shipping_address"
+                                          id="manual_address"
+                                          name="manual_address"
                                           rows="3"
-                                          placeholder="Số nhà, tên đường, phường/xã, quận/huyện, tỉnh/thành phố..."
-                                          required><?= htmlspecialchars($_POST['shipping_address'] ?? $defaultAddress, ENT_QUOTES, 'UTF-8') ?></textarea>
+                                          placeholder="Ví dụ: 12 Nguyễn Du, Phường Bàn Cờ, Thành phố Hồ Chí Minh"><?= htmlspecialchars($manualValue, ENT_QUOTES, 'UTF-8') ?></textarea>
+                                <div class="form-text">Nhập số nhà/tên đường, Xã/Phường và Tỉnh/Thành phố. Đơn hàng vẫn được ghi nhận bình thường.</div>
                             </div>
 
                             <div class="col-12">
@@ -110,7 +206,7 @@ $defaultAddress = $currentUser['address'] ?? '';
                                        id="note"
                                        name="note"
                                        placeholder="Ví dụ: Giao vào giờ hành chính, gọi trước khi đến..."
-                                       value="<?= htmlspecialchars($_POST['note'] ?? '', ENT_QUOTES, 'UTF-8') ?>">
+                                        value="<?= htmlspecialchars($noteValue, ENT_QUOTES, 'UTF-8') ?>">
                             </div>
                         </div>
                     </div>
@@ -124,7 +220,7 @@ $defaultAddress = $currentUser['address'] ?? '';
                         <div class="payment-methods-list d-flex flex-column gap-3">
                             <!-- COD -->
                             <label class="payment-method-item d-flex align-items-center p-3 border rounded-3 cursor-pointer">
-                                <input type="radio" name="payment_method" value="cod" class="form-check-input me-3" checked>
+                                <input type="radio" name="payment_method" value="cod" class="form-check-input me-3" <?= $paymentValue === 'cod' ? 'checked' : '' ?>>
                                 <div class="flex-grow-1">
                                     <div class="fw-bold d-flex align-items-center gap-2">
                                         <i class="bi bi-cash-coin text-success fs-5"></i>
@@ -136,7 +232,7 @@ $defaultAddress = $currentUser['address'] ?? '';
 
                             <!-- Chuyển khoản ngân hàng -->
                             <label class="payment-method-item d-flex align-items-start p-3 border rounded-3 cursor-pointer">
-                                <input type="radio" name="payment_method" value="banking" class="form-check-input me-3 mt-1">
+                                <input type="radio" name="payment_method" value="banking" class="form-check-input me-3 mt-1" <?= $paymentValue === 'banking' ? 'checked' : '' ?>>
                                 <div class="flex-grow-1">
                                     <div class="fw-bold d-flex align-items-center justify-content-between flex-wrap gap-1">
                                         <span class="d-flex align-items-center gap-2">
@@ -151,7 +247,7 @@ $defaultAddress = $currentUser['address'] ?? '';
 
                             <!-- MoMo -->
                             <label class="payment-method-item d-flex align-items-center p-3 border rounded-3 cursor-pointer">
-                                <input type="radio" name="payment_method" value="momo" class="form-check-input me-3">
+                                <input type="radio" name="payment_method" value="momo" class="form-check-input me-3" <?= $paymentValue === 'momo' ? 'checked' : '' ?>>
                                 <div class="flex-grow-1">
                                     <div class="fw-bold d-flex align-items-center gap-2">
                                         <i class="bi bi-phone text-danger fs-5"></i>
@@ -259,14 +355,188 @@ document.addEventListener('DOMContentLoaded', function() {
     const checkoutForm = document.getElementById('checkout-form');
     const submitBtn = document.getElementById('btn-place-order');
     const btnText = document.getElementById('btn-place-order-text');
+    const provinceSelect = document.getElementById('province_code');
+    const wardSelect = document.getElementById('ward_code');
+    const detailInput = document.getElementById('address_detail');
+    const manualInput = document.getElementById('manual_address');
+    const modeInput = document.getElementById('address_mode');
+    const provinceLabelInput = document.getElementById('province_label');
+    const wardLabelInput = document.getElementById('ward_label');
+    const structuredBlock = document.getElementById('address-structured-block');
+    const manualBlock = document.getElementById('address-manual-block');
+    const loadingEl = document.getElementById('address-loading');
+    const wardEndpoint = '<?= BASE_URL ?>?action=address-wards';
+
+    function selectedText(select) {
+        if (!select || !select.options || select.selectedIndex < 0) {
+            return '';
+        }
+
+        const text = (select.options[select.selectedIndex].text || '').trim();
+
+        return text.indexOf('--') === 0 ? '' : text;
+    }
+
+    function syncLabels() {
+        if (provinceLabelInput) {
+            provinceLabelInput.value = selectedText(provinceSelect);
+        }
+        if (wardLabelInput) {
+            wardLabelInput.value = selectedText(wardSelect);
+        }
+    }
+
+    function buildManualAddress() {
+        const parts = [];
+        const detail = detailInput ? detailInput.value.trim() : '';
+        const wardText = selectedText(wardSelect);
+        const provinceText = selectedText(provinceSelect);
+
+        if (detail !== '') {
+            parts.push(detail);
+        }
+        if (wardText !== '') {
+            parts.push(wardText);
+        }
+        if (provinceText !== '') {
+            parts.push(provinceText);
+        }
+
+        return parts.join(', ');
+    }
+
+    function showManualMode(message) {
+        if (structuredBlock) {
+            structuredBlock.classList.add('d-none');
+        }
+        if (manualBlock) {
+            manualBlock.classList.remove('d-none');
+            let notice = manualBlock.querySelector('.address-fallback-message');
+            if (!notice) {
+                notice = document.createElement('div');
+                notice.className = 'alert alert-warning small mb-2 address-fallback-message';
+                notice.setAttribute('role', 'alert');
+                manualBlock.insertBefore(notice, manualBlock.firstChild);
+            }
+            if (message) {
+                notice.textContent = message;
+            }
+        }
+        if (modeInput) {
+            modeInput.value = 'manual';
+        }
+        if (manualInput && manualInput.value.trim() === '') {
+            manualInput.value = buildManualAddress();
+        }
+    }
+
+    function showStructuredMode() {
+        if (structuredBlock) {
+            structuredBlock.classList.remove('d-none');
+        }
+        if (manualBlock) {
+            manualBlock.classList.add('d-none');
+        }
+        if (modeInput) {
+            modeInput.value = 'structured';
+        }
+    }
+
+    function resetWardSelect() {
+        if (!wardSelect) {
+            return;
+        }
+
+        wardSelect.innerHTML = '<option value="">-- Chọn Xã/Phường --</option>';
+        wardSelect.value = '';
+        wardSelect.disabled = true;
+        if (wardLabelInput) {
+            wardLabelInput.value = '';
+        }
+    }
+
+    function populateWards(wards) {
+        if (!wardSelect) {
+            return;
+        }
+
+        wardSelect.innerHTML = '<option value="">-- Chọn Xã/Phường --</option>';
+        if (Array.isArray(wards)) {
+            wards.forEach(function(ward) {
+                const option = document.createElement('option');
+                option.value = String(ward.code || '');
+                option.textContent = String(ward.name || '');
+                if (option.value !== '') {
+                    wardSelect.appendChild(option);
+                }
+            });
+        }
+        wardSelect.disabled = false;
+    }
+
+    if (provinceSelect) {
+        if (provinceSelect.value !== '' && wardSelect) {
+            wardSelect.disabled = false;
+        }
+
+        provinceSelect.addEventListener('change', function() {
+            syncLabels();
+            resetWardSelect();
+
+            const code = provinceSelect.value;
+            if (code === '') {
+                return;
+            }
+
+            if (loadingEl) {
+                loadingEl.classList.remove('d-none');
+            }
+
+            fetch(wardEndpoint + '&province_code=' + encodeURIComponent(code), {
+                method: 'GET',
+                credentials: 'same-origin',
+                headers: {'Accept': 'application/json'},
+                cache: 'no-store'
+            })
+                .then(function(response) {
+                    if (!response.ok) {
+                        throw new Error('HTTP ' + response.status);
+                    }
+
+                    return response.json();
+                })
+                .then(function(result) {
+                    if (!result || !result.success || !Array.isArray(result.wards)) {
+                        throw new Error('invalid payload');
+                    }
+
+                    populateWards(result.wards);
+                    showStructuredMode();
+                })
+                .catch(function() {
+                    showManualMode('Không tải được danh sách Xã/Phường. Vui lòng nhập địa chỉ giao hàng đầy đủ bên dưới.');
+                })
+                .finally(function() {
+                    if (loadingEl) {
+                        loadingEl.classList.add('d-none');
+                    }
+                });
+        });
+
+        syncLabels();
+    }
+
+    if (wardSelect) {
+        wardSelect.addEventListener('change', syncLabels);
+    }
 
     if (checkoutForm && submitBtn) {
         checkoutForm.addEventListener('submit', function(e) {
+            syncLabels();
             if (!checkoutForm.checkValidity()) {
-                return; // Để trình duyệt kích hoạt validation HTML5 nếu trường bắt buộc bị thiếu
+                return;
             }
 
-            // Vô hiệu hóa nút và hiển thị spinner để chống double-click gây trùng đơn
             submitBtn.disabled = true;
             submitBtn.classList.add('disabled');
             if (btnText) {

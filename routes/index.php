@@ -17,6 +17,7 @@ match ($action) {
     'cart-checkout'  => (new HomeController)->prepareCheckout(),
     'checkout'       => (new HomeController)->checkout(),
     'place-order'    => (new HomeController)->placeOrder(),
+    'address-wards'  => (new HomeController)->addressWards(),
     'order-success'  => (new HomeController)->orderSuccess(),
     'order-history'  => (new HomeController)->orderHistory(),
     'order-detail'   => (new HomeController)->orderDetailCustomer(),

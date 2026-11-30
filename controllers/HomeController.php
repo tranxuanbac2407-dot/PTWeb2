@@ -410,12 +410,68 @@ class HomeController extends BaseController
             exit;
         }
 
+        $addressModel = new AddressModel();
+        $addressSnapshot = $addressModel->getSnapshot();
+
+        $checkoutFormData = $_SESSION['checkout_form_data'] ?? [];
+        unset($_SESSION['checkout_form_data']);
+        if (!is_array($checkoutFormData)) {
+            $checkoutFormData = [];
+        }
+
+        $addressManualAllowed = array_key_exists('manual_allowed', $checkoutFormData)
+            ? !empty($checkoutFormData['manual_allowed'])
+            : ($addressSnapshot === null);
+        $_SESSION['address_manual_allowed'] = $addressManualAllowed;
+
         $csrfToken = $this->csrfToken();
 
         $title = 'Thanh toán & Đặt hàng | SPORTIX';
         $view  = 'client/checkout';
 
         require_once PATH_VIEW_MAIN;
+    }
+
+    public function addressWards()
+    {
+        if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+            $this->sendJson(['success' => false, 'message' => 'Yêu cầu không hợp lệ.'], 405);
+        }
+
+        $provinceCode = trim((string) ($_GET['province_code'] ?? ''));
+        if ($provinceCode === '') {
+            $this->sendJson(['success' => false, 'message' => 'Vui lòng chọn Tỉnh/Thành phố.'], 400);
+        }
+
+        $addressModel = new AddressModel();
+        $snapshot = $addressModel->getSnapshot();
+        if ($snapshot === null) {
+            $_SESSION['address_manual_allowed'] = true;
+            $this->sendJson(['success' => false, 'message' => 'Không tải được dữ liệu hành chính. Vui lòng nhập địa chỉ thủ công.'], 503);
+        }
+
+        $wards = $addressModel->getWards($snapshot, $provinceCode);
+        if ($wards === null) {
+            $this->sendJson(['success' => false, 'message' => 'Tỉnh/Thành phố không hợp lệ.'], 404);
+        }
+
+        $_SESSION['address_manual_allowed'] = false;
+
+        $this->sendJson([
+            'success' => true,
+            'province_code' => $provinceCode,
+            'wards' => $wards,
+            'source' => $snapshot['source'] ?? '',
+            'stale' => !empty($snapshot['stale']),
+        ]);
+    }
+
+    private function sendJson($payload, $statusCode = 200)
+    {
+        http_response_code($statusCode);
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode($payload, JSON_UNESCAPED_UNICODE);
+        exit;
     }
 
     /**
@@ -452,12 +508,23 @@ class HomeController extends BaseController
             exit;
         }
 
-        $phoneInput      = $_POST['phone'] ?? '';
-        $receiverName    = trim($_POST['receiver_name'] ?? '');
-        $phone           = is_string($phoneInput) ? $phoneInput : '';
-        $shippingAddress = trim($_POST['shipping_address'] ?? '');
-        $paymentMethod   = trim($_POST['payment_method'] ?? 'cod');
-        $note            = trim($_POST['note'] ?? '');
+        $phoneInput    = $_POST['phone'] ?? '';
+        $receiverName  = trim((string) ($_POST['receiver_name'] ?? ''));
+        $phone         = is_string($phoneInput) ? $phoneInput : '';
+        $paymentMethod = trim((string) ($_POST['payment_method'] ?? 'cod'));
+        $note          = trim((string) ($_POST['note'] ?? ''));
+
+        $addressDetail  = trim((string) ($_POST['address_detail'] ?? ''));
+        $provinceCode   = trim((string) ($_POST['province_code'] ?? ''));
+        $wardCode       = trim((string) ($_POST['ward_code'] ?? ''));
+        $provinceLabel  = trim((string) ($_POST['province_label'] ?? ''));
+        $wardLabel      = trim((string) ($_POST['ward_label'] ?? ''));
+        $manualAddress  = trim((string) ($_POST['manual_address'] ?? ''));
+
+        $addressModel = new AddressModel();
+        $addressSnapshot = $addressModel->getSnapshot();
+        $manualAllowed = !empty($_SESSION['address_manual_allowed']);
+        $shippingAddress = '';
 
         // Validation thông tin người nhận
         $errors = [];
@@ -469,12 +536,55 @@ class HomeController extends BaseController
             $errors[] = 'Số điện thoại phải có đúng 10 chữ số, không chứa chữ cái, khoảng trắng hoặc ký tự đặc biệt.';
         }
 
-        if ($shippingAddress === '' || mb_strlen($shippingAddress) < 6) {
-            $errors[] = 'Địa chỉ nhận hàng quá ngắn. Vui lòng nhập chi tiết số nhà, tên đường, phường/xã, quận/huyện.';
+        if ($addressSnapshot !== null && !$manualAllowed) {
+            $selectedProvince = $addressModel->findProvince($addressSnapshot, $provinceCode);
+            $selectedWard = $addressModel->findWard($addressSnapshot, $provinceCode, $wardCode);
+
+            if ($addressDetail === '') {
+                $errors[] = 'Vui lòng nhập số nhà, tên đường, ngõ hoặc thông tin địa chỉ cụ thể.';
+            }
+            if ($selectedProvince === null) {
+                $errors[] = 'Vui lòng chọn Tỉnh/Thành phố hợp lệ.';
+            }
+            if ($selectedWard === null) {
+                $errors[] = 'Vui lòng chọn Xã/Phường hợp lệ.';
+            }
+            if ($selectedProvince !== null && $selectedWard !== null && $selectedWard['province_code'] !== $selectedProvince['code']) {
+                $errors[] = 'Xã/Phường được chọn không thuộc Tỉnh/Thành phố đã chọn.';
+            }
+            if ($addressDetail !== '' && $selectedProvince !== null && $selectedWard !== null && $selectedWard['province_code'] === $selectedProvince['code']) {
+                $shippingAddress = $addressDetail . ', ' . $selectedWard['name'] . ', ' . $selectedProvince['name'];
+            }
+        } else {
+            if ($manualAddress === '') {
+                $manualParts = array_filter([$addressDetail, $wardLabel, $provinceLabel], function ($part) {
+                    return trim((string) $part) !== '';
+                });
+                $manualAddress = implode(', ', $manualParts);
+            }
+
+            if ($manualAddress === '' || mb_strlen($manualAddress) < 6) {
+                $errors[] = 'Địa chỉ nhận hàng quá ngắn. Vui lòng nhập đầy đủ số nhà, tên đường, xã/phường và tỉnh/thành phố.';
+            } else {
+                $shippingAddress = $manualAddress;
+            }
         }
 
         if (!empty($errors)) {
             $_SESSION['flash_error'] = implode('<br>', $errors);
+            $_SESSION['checkout_form_data'] = [
+                'receiver_name' => $receiverName,
+                'phone' => $phone,
+                'address_detail' => $addressDetail,
+                'province_code' => $provinceCode,
+                'ward_code' => $wardCode,
+                'province_label' => $provinceLabel,
+                'ward_label' => $wardLabel,
+                'manual_address' => $manualAddress,
+                'note' => $note,
+                'payment_method' => $paymentMethod,
+                'manual_allowed' => $manualAllowed,
+            ];
             header('Location: ' . BASE_URL . '?action=checkout');
             exit;
         }
@@ -513,6 +623,7 @@ class HomeController extends BaseController
                 unset($_SESSION['cart'][$cartKey]);
             }
             unset($_SESSION['checkout_items']);
+            unset($_SESSION['address_manual_allowed']);
 
             header('Location: ' . BASE_URL . '?action=order-success&id=' . $orderId);
             exit;
