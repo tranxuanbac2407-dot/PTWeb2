@@ -1813,7 +1813,7 @@
 
 .admin-return-stats {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 1rem;
     margin-bottom: 1.25rem;
 }
@@ -1847,6 +1847,10 @@
     background: #22c55e;
 }
 
+.admin-return-stat-card--completed::after {
+    background: #3b82f6;
+}
+
 .admin-return-stat-card--rejected::after {
     background: #ef4444;
 }
@@ -1874,6 +1878,11 @@
 .admin-return-stat-card--accepted .admin-return-stat-card__icon {
     background: #dcfce7;
     color: #15803d;
+}
+
+.admin-return-stat-card--completed .admin-return-stat-card__icon {
+    background: #dbeafe;
+    color: #1d4ed8;
 }
 
 .admin-return-stat-card--rejected .admin-return-stat-card__icon {

@@ -1222,13 +1222,13 @@ class AdminController extends BaseController
         }
 
         $requests = [];
-        $stats = ['total' => 0, 'pending' => 0, 'accepted' => 0, 'rejected' => 0];
+        $stats = ['total' => 0, 'pending' => 0, 'accepted' => 0, 'rejected' => 0, 'completed' => 0];
         $flashSuccess = $this->getFlash('success');
         $flashError = $this->getFlash('error');
 
         try {
             $requests = $orderModel->getReturnRequests($keyword, $status);
-            $stats = $orderModel->getReturnStats();
+            $stats = $orderModel->getReturnStats($keyword, $status);
         } catch (Throwable $e) {
             $flashError = 'Không thể tải danh sách yêu cầu hoàn hàng: ' . $e->getMessage();
         }
