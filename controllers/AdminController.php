@@ -431,7 +431,13 @@ class AdminController extends BaseController
             $this->redirect('?action=admin-products');
         }
 
-        $variants   = $variantModel->getByProduct($id);
+        $variants = array_values(array_filter(
+            $variantModel->getByProduct($id),
+            static function ($variant) {
+                return (int) ($variant['is_active'] ?? 0) === 1;
+            }
+        ));
+
         $totalStock = 0;
         foreach ($variants as $variant) {
             $totalStock += (int) ($variant['stock_quantity'] ?? 0);
