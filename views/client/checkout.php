@@ -239,7 +239,6 @@ $addressMode = $oldValue('address_mode', $showManualBlock ? 'manual' : 'structur
                                             <i class="bi bi-qr-code-scan text-primary fs-5"></i>
                                             Chuyển khoản ngân hàng (Mã VietQR 24/7)
                                         </span>
-                                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Khuyên dùng</span>
                                     </div>
                                     <div class="small text-muted mt-1">Quét mã VietQR trên App Ngân hàng (MB, VCB, Techcombank,...) tự động điền chính xác số tiền và mã đơn hàng.</div>
                                 </div>
