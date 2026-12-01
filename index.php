@@ -18,5 +18,5 @@ spl_autoload_register(function ($class) {
     }
 });
 
-// Điều hướng
+
 require_once './routes/index.php';
