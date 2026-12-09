@@ -2096,3 +2096,70 @@
     }
 }
 
+.admin-section--sales {
+    margin-top: 1.75rem;
+}
+
+.admin-sales-card {
+    position: relative;
+    height: 100%;
+    padding: 1.25rem 1.4rem;
+    overflow: hidden;
+    background: var(--sx-bg);
+    border: 1px solid var(--sx-border);
+    border-radius: var(--sx-radius);
+    box-shadow: var(--sx-shadow);
+}
+
+.admin-sales-card::before {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 4px;
+    content: "";
+    background: var(--sx-accent);
+}
+
+.admin-sales-card-top {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+}
+
+.admin-sales-icon {
+    display: grid;
+    flex: 0 0 46px;
+    width: 46px;
+    height: 46px;
+    place-items: center;
+    border-radius: 14px;
+    font-size: 1.35rem;
+}
+
+.admin-sales-icon--quantity {
+    color: #b94724;
+    background: #fff0e9;
+}
+
+.admin-sales-icon--revenue {
+    color: var(--sx-accent-dark);
+    background: #fff0ed;
+}
+
+.admin-sales-eyebrow {
+    color: var(--sx-muted);
+    font-size: 0.8rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.admin-sales-value {
+    margin: 1.25rem 0 0;
+    color: var(--sx-primary);
+    font-size: clamp(1.8rem, 3vw, 2.45rem);
+    font-weight: 900;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+}
