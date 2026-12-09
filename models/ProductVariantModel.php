@@ -66,7 +66,8 @@ class ProductVariantModel extends BaseModel
     {
         $totals = [];
         try {
-            $sql = 'SELECT product_id, SUM(stock_quantity) AS total FROM ' . $this->table . ' GROUP BY product_id';
+            $sql = 'SELECT product_id, SUM(stock_quantity) AS total FROM ' . $this->table . ' '
+                 . 'WHERE is_active = 1 GROUP BY product_id';
             foreach ($this->pdo->query($sql)->fetchAll() as $row) {
                 $totals[(int) $row['product_id']] = (int) $row['total'];
             }

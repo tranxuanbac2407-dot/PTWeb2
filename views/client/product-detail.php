@@ -24,21 +24,22 @@ $pDesc     = (string) ($product['description'] ?? '');
 $pImage    = (string) ($product['image'] ?? '');
 $imgSrc    = get_product_image_url($pImage);
 
-$pStock        = 0;
+$totalActiveStock = 0;
 $initialVariant = null;
 foreach ($variants as $variant) {
     if ((int) ($variant['is_active'] ?? 0) !== 1) {
         continue;
     }
-    $stock = (int) ($variant['stock_quantity'] ?? 0);
-    if ($stock > $pStock) {
-        $pStock = $stock;
-    }
+    $stock = max(0, (int) ($variant['stock_quantity'] ?? 0));
+    $totalActiveStock += $stock;
     if ($initialVariant === null && $stock > 0) {
         $initialVariant = $variant;
     }
 }
 
+$initialVariantStock = $initialVariant
+    ? max(0, (int) ($initialVariant['stock_quantity'] ?? 0))
+    : 0;
 $initialSize  = $initialVariant ? normalize_variant_value($initialVariant['size'] ?? '') : ($sizes[0] ?? '');
 $initialColor = $initialVariant ? normalize_variant_value($initialVariant['color'] ?? '') : ($colors[0] ?? '');
 
@@ -124,9 +125,9 @@ unset($_SESSION['flash_success'], $_SESSION['flash_error']);
                                 <?php if ($discountPercent > 0): ?>
                                     <span class="badge-tag badge-discount">-<?= $discountPercent ?>%</span>
                                 <?php endif; ?>
-                                <?php if ($pStock <= 0): ?>
+                                <?php if ($totalActiveStock <= 0): ?>
                                     <span class="badge-tag badge-stock-out">Hết hàng</span>
-                                <?php elseif ($pStock <= 10): ?>
+                                <?php elseif ($totalActiveStock <= 10): ?>
                                     <span class="badge-tag badge-stock-low">Sắp hết hàng</span>
                                 <?php endif; ?>
                             </div>
@@ -171,15 +172,11 @@ unset($_SESSION['flash_success'], $_SESSION['flash_error']);
                             <span class="text-muted">&bull;</span>
                             <span class="text-muted small">Đã bán 128+</span>
                             <span class="text-muted">&bull;</span>
-                            <?php if ($pStock > 0): ?>
-                                <span class="stock-status-text in-stock text-success small fw-semibold">
-                                    <i class="bi bi-check-circle me-1"></i>Còn <?= $pStock ?> sản phẩm trong kho
-                                </span>
-                            <?php else: ?>
-                                <span class="stock-status-text out-stock text-danger small fw-semibold">
-                                    <i class="bi bi-x-circle me-1"></i>Tạm hết hàng
-                                </span>
-                            <?php endif; ?>
+                            <span id="productStockStatus"
+                                  class="stock-status-text <?= $totalActiveStock > 0 ? 'in-stock text-success' : 'out-stock text-danger' ?> small fw-semibold">
+                                <i class="bi <?= $totalActiveStock > 0 ? 'bi-check-circle' : 'bi-x-circle' ?> me-1"></i>
+                                <span id="productStockStatusText">Tổng tồn kho các biến thể đang hoạt động: <?= $totalActiveStock ?><?= $totalActiveStock <= 0 ? ' (hết hàng)' : '' ?></span>
+                            </span>
                         </div>
 
                         <!-- Giá bán -->
@@ -209,7 +206,7 @@ unset($_SESSION['flash_success'], $_SESSION['flash_error']);
                                 <div class="product-option-group mb-3">
                                     <div class="d-flex justify-content-between align-items-center mb-2">
                                         <label class="product-option-label fw-bold">
-                                            Kích cỡ (Size): <span id="selectedSizeText" class="text-accent fw-normal ms-1"><?= htmlspecialchars($initialSize, ENT_QUOTES, 'UTF-8') ?></span>
+                                            Kích cỡ (Size):
                                         </label>
                                     </div>
                                     <div class="product-size-pills d-flex flex-wrap gap-2">
@@ -222,7 +219,7 @@ unset($_SESSION['flash_success'], $_SESSION['flash_error']);
                                                        class="size-pill-input"
                                                        <?= normalize_variant_value($s) === normalize_variant_value($initialSize) ? 'checked' : '' ?>
                                                        <?= $isAvailable ? '' : 'disabled' ?>>
-                                                <span class="size-pill-btn"><?= htmlspecialchars($s, ENT_QUOTES, 'UTF-8') ?></span>
+                                                <span class="size-pill-btn"><?= htmlspecialchars($s, ENT_QUOTES, 'UTF-8') ?><?= $isAvailable ? '' : ' (Hết hàng)' ?></span>
                                             </label>
                                         <?php endforeach; ?>
                                     </div>
@@ -233,7 +230,7 @@ unset($_SESSION['flash_success'], $_SESSION['flash_error']);
                             <?php if (!empty($colors)): ?>
                                 <div class="product-option-group mb-4">
                                     <label class="product-option-label fw-bold mb-2">
-                                        Màu sắc: <span id="selectedColorText" class="text-accent fw-normal ms-1"><?= htmlspecialchars($initialColor, ENT_QUOTES, 'UTF-8') ?></span>
+                                        Màu sắc:
                                     </label>
                                     <div class="product-color-pills d-flex flex-wrap gap-2">
                                         <?php foreach ($colors as $c): ?>
@@ -245,7 +242,7 @@ unset($_SESSION['flash_success'], $_SESSION['flash_error']);
                                                        class="color-pill-input"
                                                        <?= normalize_variant_value($c) === normalize_variant_value($initialColor) ? 'checked' : '' ?>
                                                        <?= $isAvailable ? '' : 'disabled' ?>>
-                                                <span class="color-pill-btn"><?= htmlspecialchars($c, ENT_QUOTES, 'UTF-8') ?></span>
+                                                <span class="color-pill-btn"><?= htmlspecialchars($c, ENT_QUOTES, 'UTF-8') ?><?= $isAvailable ? '' : ' (Hết hàng)' ?></span>
                                             </label>
                                         <?php endforeach; ?>
                                     </div>
@@ -267,22 +264,22 @@ unset($_SESSION['flash_success'], $_SESSION['flash_error']);
                                                class="form-control text-center fw-bold"
                                                value="1"
                                                min="1"
-                                               max="<?= max(1, $pStock) ?>"
-                                               <?= $pStock <= 0 ? 'disabled' : '' ?>>
+                                               max="<?= max(1, $initialVariantStock) ?>"
+                                               <?= $initialVariantStock <= 0 ? 'disabled' : '' ?>>
                                         <button class="btn btn-outline-secondary"
                                                 type="button"
                                                 id="qtyPlus"
                                                 aria-label="Tăng số lượng">+</button>
                                     </div>
                                     <span class="text-muted small" id="variantStockHint">
-                                        (Tối đa <?= $pStock ?> sản phẩm)
+                                        <?= $initialVariantStock > 0 ? '(Tối đa ' . $initialVariantStock . ' sản phẩm)' : '(Biến thể này tạm hết hàng)' ?>
                                     </span>
                                 </div>
                             </div>
 
                             <!-- NÚT THAO TÁC THÊM GIỎ / MUA NGAY -->
                             <div class="product-actions-group d-flex flex-wrap gap-3 mb-4">
-                                <?php if ($pStock > 0): ?>
+                                <?php if ($totalActiveStock > 0): ?>
                                     <button type="submit"
                                             name="buy_now"
                                             value="0"
@@ -419,10 +416,12 @@ document.addEventListener('DOMContentLoaded', function () {
     const colorInputs = document.querySelectorAll('.color-pill-input');
     const addButtons = document.querySelectorAll('#addToCartForm button[type="submit"]');
     const stockHint = document.getElementById('variantStockHint');
+    const stockStatus = document.getElementById('productStockStatus');
     const selectedSizeText = document.getElementById('selectedSizeText');
     const selectedColorText = document.getElementById('selectedColorText');
     const variantData = <?= json_encode($variantMap, JSON_UNESCAPED_UNICODE) ?>;
-    let maxStock = <?= (int) $pStock ?>;
+    const totalActiveStock = <?= (int) $totalActiveStock ?>;
+    let maxStock = <?= (int) $initialVariantStock ?>;
 
     const normalize = function (value) {
         return String(value).trim().replace(/\s+/g, ' ');
@@ -434,9 +433,12 @@ document.addEventListener('DOMContentLoaded', function () {
         const size = sizeInput ? normalize(sizeInput.value) : '';
         const color = colorInput ? normalize(colorInput.value) : '';
         const variant = variantData[color + '|' + size];
-        const stock = variant && Number(variant.is_active) === 1
+        const isActiveVariant = variant && Number(variant.is_active) === 1;
+        const stock = isActiveVariant
             ? Math.max(0, parseInt(variant.stock_quantity, 10) || 0)
             : 0;
+        const hasSelectedCombination = !!size && !!color;
+        const hasStockToShow = hasSelectedCombination ? stock > 0 : totalActiveStock > 0;
 
         maxStock = stock;
 
@@ -459,7 +461,29 @@ document.addEventListener('DOMContentLoaded', function () {
             button.disabled = stock <= 0;
         });
         if (stockHint) {
-            stockHint.textContent = stock > 0 ? '(Tối đa ' + stock + ' sản phẩm)' : '(Biến thể này tạm hết hàng)';
+            stockHint.textContent = stock > 0
+                ? '(Tối đa ' + stock + ' sản phẩm)'
+                : (isActiveVariant ? '(Biến thể này hiện hết hàng)' : '(Tổ hợp màu/size này không khả dụng)');
+        }
+        if (stockStatus) {
+            stockStatus.classList.toggle('in-stock', hasStockToShow);
+            stockStatus.classList.toggle('text-success', hasStockToShow);
+            stockStatus.classList.toggle('out-stock', !hasStockToShow);
+            stockStatus.classList.toggle('text-danger', !hasStockToShow);
+            const statusIcon = stockStatus.querySelector('i');
+            if (statusIcon) {
+                statusIcon.classList.toggle('bi-check-circle', hasStockToShow);
+                statusIcon.classList.toggle('bi-x-circle', !hasStockToShow);
+            }
+            const stockStatusText = document.getElementById('productStockStatusText');
+            if (stockStatusText && hasSelectedCombination) {
+                stockStatusText.textContent = isActiveVariant
+                    ? (stock > 0 ? ' Tồn kho biến thể đã chọn: ' + stock : ' Biến thể đã chọn hiện hết hàng (0)')
+                    : ' Tổ hợp này không có biến thể đang hoạt động';
+            } else if (stockStatusText) {
+                stockStatusText.textContent = ' Tổng tồn kho các biến thể đang hoạt động: ' + totalActiveStock
+                    + (totalActiveStock <= 0 ? ' (hết hàng)' : '');
+            }
         }
         if (selectedSizeText && size !== '') {
             selectedSizeText.textContent = size;
