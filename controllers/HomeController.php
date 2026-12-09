@@ -100,7 +100,12 @@ class HomeController extends BaseController
             exit;
         }
 
-        $variants   = $variantModel->getByProduct($id);
+        $variants = array_values(array_filter(
+            $variantModel->getByProduct($id),
+            static function ($variant) {
+                return (int) ($variant['is_active'] ?? 0) === 1;
+            }
+        ));
         $variantMap = [];
         $sizes      = [];
         $colors     = [];
@@ -118,13 +123,6 @@ class HomeController extends BaseController
             if (!in_array($size, $sizes, true)) {
                 $sizes[] = $size;
             }
-        }
-
-        if (empty($sizes)) {
-            $sizes = parse_product_size_values($product['size'] ?? '');
-        }
-        if (empty($colors)) {
-            $colors = parse_product_color_values($product['color'] ?? '');
         }
 
         // Lấy sản phẩm liên quan cùng danh mục
@@ -229,11 +227,14 @@ class HomeController extends BaseController
     public function cart()
     {
         $cart = $_SESSION['cart'] ?? [];
+        $variantModel = new ProductVariantModel();
+        $cartStatus = [];
         $csrfToken = $this->csrfToken();
         $totalQuantity = 0;
 
-        foreach ($cart as $item) {
+        foreach ($cart as $key => $item) {
             $totalQuantity += (int) ($item['quantity'] ?? 1);
+            $cartStatus[$key] = $this->getCartItemAvailability($item, $variantModel);
         }
 
         $title = 'Giỏ hàng của bạn (' . $totalQuantity . ' món) | SPORTIX';
@@ -252,15 +253,15 @@ class HomeController extends BaseController
 
         if ($cartKey !== '' && isset($_SESSION['cart'][$cartKey])) {
             if ($quantity > 0) {
-                $limit = $this->cartItemStockLimit($_SESSION['cart'][$cartKey]);
-                if ($limit === 0) {
-                    unset($_SESSION['cart'][$cartKey]);
-                    $this->forgetCheckoutKey($cartKey);
-                    $_SESSION['flash_error'] = 'Biến thể đã chọn hiện không còn hàng và đã được xóa khỏi giỏ.';
+                $availability = $this->getCartItemAvailability($_SESSION['cart'][$cartKey]);
+                if (!$availability['variant_valid']) {
+                    $_SESSION['flash_error'] = $availability['message'];
+                } elseif ($availability['stock'] <= 0) {
+                    $_SESSION['flash_error'] = $availability['message'];
                 } else {
                     $wasAdjusted = false;
-                    if ($limit !== null && $quantity > $limit) {
-                        $quantity = max(1, $limit);
+                    if ($quantity > $availability['stock']) {
+                        $quantity = $availability['stock'];
                         $wasAdjusted = true;
                     }
                     $_SESSION['cart'][$cartKey]['quantity'] = min(99, $quantity);
@@ -292,24 +293,28 @@ class HomeController extends BaseController
         if ($cartKey !== '' && isset($_SESSION['cart'][$cartKey])) {
             $currentQty = (int) ($_SESSION['cart'][$cartKey]['quantity'] ?? 1);
             $newQty     = $currentQty + $delta;
-            $limit      = $this->cartItemStockLimit($_SESSION['cart'][$cartKey]);
 
-            if ($newQty > 0 && $limit !== 0) {
-                $wasAdjusted = false;
-                if ($limit !== null && $newQty > $limit) {
-                    $newQty = max(1, $limit);
-                    $wasAdjusted = true;
-                }
-                $_SESSION['cart'][$cartKey]['quantity'] = min(99, $newQty);
-                if ($wasAdjusted) {
-                    $_SESSION['flash_error'] = 'Số lượng đã được điều chỉnh theo tồn kho hiện có của biến thể.';
-                } else {
-                    $_SESSION['flash_success'] = 'Đã cập nhật số lượng sản phẩm!';
-                }
-            } else {
+            if ($newQty <= 0) {
                 unset($_SESSION['cart'][$cartKey]);
                 $this->forgetCheckoutKey($cartKey);
                 $_SESSION['flash_success'] = 'Đã xóa sản phẩm khỏi giỏ hàng!';
+            } else {
+                $availability = $this->getCartItemAvailability($_SESSION['cart'][$cartKey]);
+                if (!$availability['variant_valid'] || $availability['stock'] <= 0) {
+                    $_SESSION['flash_error'] = $availability['message'];
+                } else {
+                    $wasAdjusted = false;
+                    if ($newQty > $availability['stock']) {
+                        $newQty = $availability['stock'];
+                        $wasAdjusted = true;
+                    }
+                    $_SESSION['cart'][$cartKey]['quantity'] = min(99, $newQty);
+                    if ($wasAdjusted) {
+                        $_SESSION['flash_error'] = 'Số lượng đã được điều chỉnh theo tồn kho hiện có của biến thể.';
+                    } else {
+                        $_SESSION['flash_success'] = 'Đã cập nhật số lượng sản phẩm!';
+                    }
+                }
             }
         }
 
@@ -865,19 +870,59 @@ class HomeController extends BaseController
         exit;
     }
 
-    private function cartItemStockLimit(array $item)
+    private function getCartItemAvailability(array $item, ?ProductVariantModel $variantModel = null)
     {
         $variantId = (int) ($item['variant_id'] ?? 0);
         if ($variantId <= 0) {
-            return null;
+            return [
+                'variant_valid' => false,
+                'valid' => false,
+                'stock' => 0,
+                'message' => 'Không xác định được biến thể của sản phẩm trong giỏ. Vui lòng xóa sản phẩm hoặc chọn lại biến thể.',
+            ];
         }
 
-        $variant = (new ProductVariantModel())->getById($variantId);
-        if (!$variant || (int) ($variant['is_active'] ?? 0) !== 1) {
-            return 0;
+        $variantModel = $variantModel ?? new ProductVariantModel();
+        $variant = $variantModel->getById($variantId);
+        if (
+            !$variant
+            || (int) ($variant['product_id'] ?? 0) !== (int) ($item['product_id'] ?? 0)
+            || (int) ($variant['is_active'] ?? 0) !== 1
+        ) {
+            return [
+                'variant_valid' => false,
+                'valid' => false,
+                'stock' => 0,
+                'message' => 'Biến thể đã ngừng bán hoặc không còn tồn tại. Vui lòng xóa sản phẩm khỏi giỏ.',
+            ];
         }
 
-        return (int) ($variant['stock_quantity'] ?? 0);
+        $stock = max(0, (int) ($variant['stock_quantity'] ?? 0));
+        if ($stock <= 0) {
+            return [
+                'variant_valid' => true,
+                'valid' => false,
+                'stock' => 0,
+                'message' => 'Biến thể này hiện đã hết hàng. Vui lòng xóa sản phẩm hoặc chọn biến thể khác.',
+            ];
+        }
+
+        $quantity = (int) ($item['quantity'] ?? 1);
+        if ($quantity > $stock) {
+            return [
+                'variant_valid' => true,
+                'valid' => false,
+                'stock' => $stock,
+                'message' => 'Hiện chỉ còn ' . $stock . ' sản phẩm của biến thể này; giỏ hàng đang có ' . $quantity . '. Vui lòng giảm số lượng.',
+            ];
+        }
+
+        return [
+            'variant_valid' => true,
+            'valid' => true,
+            'stock' => $stock,
+            'message' => '',
+        ];
     }
 
     private function normalizeCheckoutKeys(array $rawKeys, array $cart)

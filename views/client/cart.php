@@ -6,20 +6,24 @@
  */
 
 $cart = $_SESSION['cart'] ?? [];
+$cartStatus = $cartStatus ?? [];
 $selectedKeys = $_SESSION['checkout_items'] ?? null;
 $selectedKeySet = [];
 
 if (is_array($selectedKeys)) {
     foreach ($selectedKeys as $selectedKey) {
-        if (is_scalar($selectedKey) && isset($cart[(string) $selectedKey])) {
-            $selectedKeySet[(string) $selectedKey] = true;
+        $key = is_scalar($selectedKey) ? (string) $selectedKey : '';
+        if ($key !== '' && isset($cart[$key]) && !empty($cartStatus[$key]['valid'])) {
+            $selectedKeySet[$key] = true;
         }
     }
 }
 
 if (empty($selectedKeySet)) {
     foreach ($cart as $key => $item) {
-        $selectedKeySet[(string) $key] = true;
+        if (!empty($cartStatus[$key]['valid'])) {
+            $selectedKeySet[(string) $key] = true;
+        }
     }
 }
 
@@ -175,6 +179,15 @@ if (!function_exists('get_cart_color_hex')) {
                                             $itemColor    = trim((string) ($item['color'] ?? ''));
                                             $categoryName = (string) ($item['category_name'] ?? '');
                                             $colorHex     = !empty($itemColor) ? get_cart_color_hex($itemColor) : '#111827';
+                                            $itemStatus   = $cartStatus[$key] ?? [
+                                                'valid' => false,
+                                                'variant_valid' => false,
+                                                'stock' => 0,
+                                                'message' => 'Không thể xác minh biến thể này. Vui lòng tải lại giỏ hàng.',
+                                            ];
+                                            $isItemValid  = !empty($itemStatus['valid']);
+                                            $canUpdateQuantity = !empty($itemStatus['variant_valid']) && (int) ($itemStatus['stock'] ?? 0) > 0;
+                                            $isSelected   = isset($selectedKeySet[(string) $key]) && $isItemValid;
                                         ?>
                                         <tr class="cart-row">
                                             <td class="text-center">
@@ -183,7 +196,8 @@ if (!function_exists('get_cart_color_hex')) {
                                                        value="<?= htmlspecialchars((string) $key, ENT_QUOTES, 'UTF-8') ?>"
                                                        data-qty="<?= $itemQty ?>"
                                                        data-subtotal="<?= $itemSubtotal ?>"
-                                                       checked
+                                                       <?= $isSelected ? 'checked' : '' ?>
+                                                       <?= $isItemValid ? '' : 'disabled' ?>
                                                        aria-label="Chọn <?= htmlspecialchars($productName, ENT_QUOTES, 'UTF-8') ?>">
                                             </td>
                                             <!-- Cột thông tin sản phẩm: Ảnh + Tên + Size + Màu sắc -->
@@ -236,6 +250,11 @@ if (!function_exists('get_cart_color_hex')) {
                                                                 </span>
                                                             <?php endif; ?>
                                                         </div>
+                                                        <?php if (!$isItemValid): ?>
+                                                            <div class="alert alert-warning small mt-2 mb-0 py-2" role="status">
+                                                                <?= htmlspecialchars((string) ($itemStatus['message'] ?? 'Biến thể hiện không còn hợp lệ.'), ENT_QUOTES, 'UTF-8') ?>
+                                                            </div>
+                                                        <?php endif; ?>
                                                     </div>
                                                 </div>
                                             </td>
@@ -264,7 +283,8 @@ if (!function_exists('get_cart_color_hex')) {
                                                                name="quantity"
                                                                value="<?= $itemQty ?>"
                                                                min="1"
-                                                               max="99"
+                                                               max="<?= $canUpdateQuantity ? min(99, (int) $itemStatus['stock']) : 99 ?>"
+                                                               <?= $canUpdateQuantity ? '' : 'disabled' ?>
                                                                class="cart-qty-input form-control form-control-sm text-center fw-bold border-0 bg-transparent p-0"
                                                                style="width: 48px; box-shadow: none;"
                                                                title="Số lượng sản phẩm"
@@ -361,7 +381,7 @@ if (!function_exists('get_cart_color_hex')) {
                             <p id="cart-selection-message" class="text-danger small mt-2 mb-0 d-none">Vui lòng chọn ít nhất một sản phẩm để thanh toán.</p>
                             <button type="submit" id="cart-checkout-btn" class="btn btn-primary btn-lg w-100 py-3 fw-bold shadow-sm d-flex align-items-center justify-content-center gap-2">
                                 <i class="bi bi-credit-card-2-front"></i>
-                                <span>Tiến hành đặt hàng (<span data-cart-selected-count><?= $totalQuantity ?></span>)</span>
+                                <span>Tiến hành đặt hàng (<span data-cart-selected-count><?= $selectedQuantity ?></span>)</span>
                             </button>
                         </form>
 
@@ -425,7 +445,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function checkedBoxes() {
-        return checkboxes.filter(function (checkbox) { return checkbox.checked; });
+        return checkboxes.filter(function (checkbox) { return !checkbox.disabled && checkbox.checked; });
     }
 
     function updateSummary() {
@@ -469,8 +489,9 @@ document.addEventListener('DOMContentLoaded', function () {
         if (totalEl) totalEl.textContent = formatMoney(total) + ' đ';
 
         if (selectAll) {
-            selectAll.checked = checkboxes.length > 0 && selected.length === checkboxes.length;
-            selectAll.indeterminate = selected.length > 0 && selected.length < checkboxes.length;
+            const selectableCount = checkboxes.filter(function (checkbox) { return !checkbox.disabled; }).length;
+            selectAll.checked = selectableCount > 0 && selected.length === selectableCount;
+            selectAll.indeterminate = selected.length > 0 && selected.length < selectableCount;
         }
 
         if (selectedKeysBox) {
@@ -509,11 +530,13 @@ document.addEventListener('DOMContentLoaded', function () {
         const savedSet = new Set(savedKeys);
         let matched = 0;
         checkboxes.forEach(function (checkbox) {
-            checkbox.checked = savedSet.has(checkbox.value);
+            checkbox.checked = !checkbox.disabled && savedSet.has(checkbox.value);
             if (checkbox.checked) matched += 1;
         });
         if (savedKeys.length > 0 && matched === 0) {
-            checkboxes.forEach(function (checkbox) { checkbox.checked = true; });
+            checkboxes.forEach(function (checkbox) {
+                checkbox.checked = !checkbox.disabled;
+            });
         }
     }
 
@@ -523,7 +546,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
     if (selectAll) {
         selectAll.addEventListener('change', function () {
-            checkboxes.forEach(function (checkbox) { checkbox.checked = selectAll.checked; });
+            checkboxes.forEach(function (checkbox) {
+                checkbox.checked = !checkbox.disabled && selectAll.checked;
+            });
             updateSummary();
         });
     }

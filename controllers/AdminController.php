@@ -124,12 +124,23 @@ class AdminController extends BaseController
         $categoryModel = new CategoryModel();
         $productModel  = new ProductModel();
         $userModel     = new UserModel();
-        $orderModel    = new OrderModel();
+        $dashboardModel = new DashboardModel();
 
         $totalCategories = count($categoryModel->getAll());
         $totalProducts   = $productModel->countAll();
         $totalUser       = $userModel->countAll();
-        $totalOrders     = $orderModel->countAll();
+        $totalOrders     = $dashboardModel->countOrders();
+
+        $salesStats = null;
+        $salesStatsError = false;
+
+        try {
+            $salesStats = $dashboardModel->getPaidSalesSummary();
+        } catch (Throwable $e) {
+            error_log('Dashboard sales statistics failed: ' . $e->getMessage());
+            $salesStats = null;
+            $salesStatsError = true;
+        }
 
         $this->renderAdminPage(
             'dashboard',
@@ -142,6 +153,8 @@ class AdminController extends BaseController
                 'totalProducts'   => $totalProducts,
                 'totalUser'       => $totalUser,
                 'totalOrders'     => $totalOrders,
+                'salesStats' => $salesStats,
+                'salesStatsError' => $salesStatsError,
             ]
         );
     }
