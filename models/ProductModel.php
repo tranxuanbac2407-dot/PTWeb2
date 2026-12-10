@@ -44,6 +44,68 @@ class ProductModel extends BaseModel
     }
 
     /**
+     * Lọc danh sách sản phẩm cho trang danh mục / menu động (theo category_id, filter, gender).
+     *
+     * @param int    $categoryId
+     * @param string $filter
+     * @param string $gender
+     * @return array
+     */
+    public function getFilteredProducts($categoryId = 0, $filter = '', $gender = '')
+    {
+        $categoryId = (int) $categoryId;
+        $filter     = trim((string) $filter);
+        $gender     = trim((string) $gender);
+
+        try {
+            $sql = 'SELECT p.*, c.categories_name '
+                 . 'FROM ' . $this->table . ' p '
+                 . 'LEFT JOIN categories c ON p.category_id = c.categories_id '
+                 . 'WHERE 1=1 ';
+
+            $params = [];
+
+            if ($categoryId > 0) {
+                $sql .= 'AND p.category_id = :category_id ';
+                $params[':category_id'] = $categoryId;
+            }
+
+            if ($gender === 'nam') {
+                $sql .= 'AND (c.categories_name LIKE :nam_cat OR p.product_name LIKE :nam_prod '
+                      . 'OR (COALESCE(c.categories_name, \'\') NOT LIKE :nu_excl1 AND p.product_name NOT LIKE :nu_excl2)) ';
+                $params[':nam_cat']  = '%nam%';
+                $params[':nam_prod'] = '%nam%';
+                $params[':nu_excl1'] = '%nữ%';
+                $params[':nu_excl2'] = '%nữ%';
+            } elseif ($gender === 'nu') {
+                $sql .= 'AND (c.categories_name LIKE :nu_cat OR p.product_name LIKE :nu_prod '
+                      . 'OR (COALESCE(c.categories_name, \'\') NOT LIKE :nam_excl1 AND p.product_name NOT LIKE :nam_excl2)) ';
+                $params[':nu_cat']    = '%nữ%';
+                $params[':nu_prod']   = '%nữ%';
+                $params[':nam_excl1'] = '%nam%';
+                $params[':nam_excl2'] = '%nam%';
+            } elseif ($gender === 'phu-kien') {
+                $sql .= 'AND (c.categories_name LIKE :pk1 OR c.categories_name LIKE :pk2 OR p.product_name LIKE :pk3) ';
+                $params[':pk1'] = '%phụ kiện%';
+                $params[':pk2'] = '%giày%';
+                $params[':pk3'] = '%balo%';
+            }
+
+            $sql .= 'ORDER BY p.product_id DESC';
+
+            $statement = $this->pdo->prepare($sql);
+            foreach ($params as $key => $val) {
+                $statement->bindValue($key, $val, is_int($val) ? PDO::PARAM_INT : PDO::PARAM_STR);
+            }
+            $statement->execute();
+
+            return $statement->fetchAll();
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
      * Lấy danh sách sản phẩm mới nhất (sắp xếp theo product_id giảm dần).
      *
      * @param int $limit

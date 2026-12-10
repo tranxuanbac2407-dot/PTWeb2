@@ -335,4 +335,51 @@ class CategoryModel extends BaseModel
 
         return $defaults;
     }
+
+    /**
+     * Lấy và phân nhóm danh mục động từ CSDL để hiển thị trên Menu chính
+     * (Nam, Nữ, Phụ kiện, Sản phẩm mới).
+     *
+     * @return array{all: array, nam: array, nu: array, phu_kien: array}
+     */
+    public function getMenuCategories()
+    {
+        $all = $this->getAll(true);
+        $nam = [];
+        $nu = [];
+        $phuKien = [];
+
+        foreach ($all as $cat) {
+            $name = mb_strtolower(trim((string) ($cat['categories_name'] ?? '')), 'UTF-8');
+            if ($name === '') {
+                continue;
+            }
+
+            $isNamExplicit = (bool) preg_match('/\bnam\b/u', $name);
+            $isNuExplicit  = (bool) preg_match('/\bnữ\b/u', $name) || (bool) preg_match('/\bnu\b/u', $name);
+            $isAccessory   = str_contains($name, 'phụ kiện') || str_contains($name, 'phu kien')
+                          || str_contains($name, 'balo') || str_contains($name, 'túi')
+                          || str_contains($name, 'mũ') || str_contains($name, 'giày')
+                          || str_contains($name, 'dép');
+
+            if ($isAccessory) {
+                $phuKien[] = $cat;
+            }
+
+            if ($isNamExplicit || (!$isNuExplicit && !$isAccessory)) {
+                $nam[] = $cat;
+            }
+
+            if ($isNuExplicit || (!$isNamExplicit && !$isAccessory)) {
+                $nu[] = $cat;
+            }
+        }
+
+        return [
+            'all'      => $all,
+            'nam'      => !empty($nam) ? $nam : $all,
+            'nu'       => !empty($nu) ? $nu : $all,
+            'phu_kien' => !empty($phuKien) ? $phuKien : $all,
+        ];
+    }
 }
