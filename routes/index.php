@@ -6,6 +6,7 @@ $action = $_GET['action'] ?? '/';
 // thay vào đó hiển thị trang thông báo (chờ các thành viên khác tích hợp).
 match ($action) {
     '/'              => (new HomeController)->index(),
+    'products'       => (new HomeController)->products(),
     'search'         => (new HomeController)->search(),
     'product-detail' => (new HomeController)->productDetail(),
     'cart'           => (new HomeController)->cart(),

@@ -80,6 +80,69 @@ class HomeController extends BaseController
     }
 
     /**
+     * Trang danh sách sản phẩm lọc theo danh mục động / giới tính / bộ lọc mới & bán chạy.
+     */
+    public function products()
+    {
+        $categoryId = (int) ($_GET['category_id'] ?? 0);
+        $rawCat     = trim((string) ($_GET['category'] ?? ''));
+        $gender     = trim((string) ($_GET['gender'] ?? ''));
+        $filter     = trim((string) ($_GET['filter'] ?? ''));
+
+        // Tương thích link cũ dùng ?category=<id> hoặc ?category=nam|nu|phu-kien
+        if ($categoryId <= 0 && $rawCat !== '') {
+            if (ctype_digit($rawCat)) {
+                $categoryId = (int) $rawCat;
+            } elseif (in_array($rawCat, ['nam', 'nu', 'phu-kien'], true) && $gender === '') {
+                $gender = $rawCat;
+            }
+        }
+
+        $categoryModel = new CategoryModel();
+        $categories    = $categoryModel->getAll(true);
+        $currentCat    = null;
+        if ($categoryId > 0) {
+            foreach ($categories as $cat) {
+                if ((int) ($cat['categories_id'] ?? 0) === $categoryId) {
+                    $currentCat = $cat;
+                    break;
+                }
+            }
+        }
+
+        $productModel = new ProductModel();
+        if ($filter === 'bestseller' && $categoryId <= 0 && $gender === '') {
+            $products = $productModel->getBestSellingProducts(24);
+        } else {
+            $products = $productModel->getFilteredProducts($categoryId, $filter, $gender);
+        }
+
+        $pageHeading = 'Tất cả sản phẩm';
+        if ($filter === 'new' && $currentCat) {
+            $pageHeading = ($currentCat['categories_name'] ?? 'Sản phẩm') . ' mới';
+        } elseif ($filter === 'new') {
+            $pageHeading = 'Sản phẩm mới nhất';
+        } elseif ($filter === 'bestseller') {
+            $pageHeading = 'Top sản phẩm bán chạy';
+        } elseif ($filter === 'sale') {
+            $pageHeading = 'Sản phẩm khuyến mãi';
+        } elseif ($currentCat) {
+            $pageHeading = (string) ($currentCat['categories_name'] ?? 'Danh mục sản phẩm');
+        } elseif ($gender === 'nam') {
+            $pageHeading = 'Thời trang thể thao Nam';
+        } elseif ($gender === 'nu') {
+            $pageHeading = 'Thời trang thể thao Nữ';
+        } elseif ($gender === 'phu-kien') {
+            $pageHeading = 'Phụ kiện thể thao';
+        }
+
+        $title = $pageHeading . ' | SPORTIX';
+        $view  = 'client/products';
+
+        require_once PATH_VIEW_MAIN;
+    }
+
+    /**
      * Xem chi tiết sản phẩm và các thuộc tính (size, color, tồn kho, sản phẩm liên quan).
      */
     public function productDetail()
