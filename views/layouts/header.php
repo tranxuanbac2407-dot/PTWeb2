@@ -34,6 +34,22 @@ $sessionCart = $_SESSION['cart'] ?? null;
 if (is_array($sessionCart)) {
     $cartCount = count($sessionCart);
 }
+
+// Tải danh mục động từ CSDL cho menu chính (Nam, Nữ, Phụ kiện, Sản phẩm mới)
+$menuCategories = [
+    'all'      => [],
+    'nam'      => [],
+    'nu'       => [],
+    'phu_kien' => [],
+];
+if (class_exists('CategoryModel')) {
+    try {
+        $menuCategoryModel = new CategoryModel();
+        $menuCategories = $menuCategoryModel->getMenuCategories();
+    } catch (Throwable $e) {
+        // Giữ mảng rỗng nếu chưa có kết nối DB
+    }
+}
 ?>
 
 <div class="promo-bar">
@@ -65,34 +81,78 @@ if (is_array($sessionCart)) {
                     </li>
 
                     <li class="has-submenu">
-                        <a href="<?= BASE_URL ?>?action=products&amp;category=nam">Nam <span class="caret">&#9662;</span></a>
+                        <a href="<?= BASE_URL ?>?action=products&amp;gender=nam">Nam <span class="caret">&#9662;</span></a>
                         <ul class="submenu">
-                            <li><a href="<?= BASE_URL ?>?action=products&amp;category=nam&amp;type=ao">Áo thể thao nam</a></li>
-                            <li><a href="<?= BASE_URL ?>?action=products&amp;category=nam&amp;type=quan">Quần thể thao nam</a></li>
-                            <li><a href="<?= BASE_URL ?>?action=products&amp;category=nam&amp;type=bo">Bộ đồ thể thao nam</a></li>
+                            <li><a href="<?= BASE_URL ?>?action=products&amp;gender=nam">Tất cả đồ Nam</a></li>
+                            <?php foreach ($menuCategories['nam'] as $cat): ?>
+                                <?php
+                                    $catId   = (int) ($cat['categories_id'] ?? 0);
+                                    $catName = trim((string) ($cat['categories_name'] ?? ''));
+                                    if ($catId <= 0 || $catName === '') continue;
+                                ?>
+                                <li>
+                                    <a href="<?= BASE_URL ?>?action=products&amp;category_id=<?= $catId ?>&amp;gender=nam">
+                                        <?= htmlspecialchars($catName, ENT_QUOTES, 'UTF-8') ?>
+                                    </a>
+                                </li>
+                            <?php endforeach; ?>
                         </ul>
                     </li>
 
                     <li class="has-submenu">
-                        <a href="<?= BASE_URL ?>?action=products&amp;category=nu">Nữ <span class="caret">&#9662;</span></a>
+                        <a href="<?= BASE_URL ?>?action=products&amp;gender=nu">Nữ <span class="caret">&#9662;</span></a>
                         <ul class="submenu">
-                            <li><a href="<?= BASE_URL ?>?action=products&amp;category=nu&amp;type=ao">Áo thể thao nữ</a></li>
-                            <li><a href="<?= BASE_URL ?>?action=products&amp;category=nu&amp;type=quan">Quần thể thao nữ</a></li>
-                            <li><a href="<?= BASE_URL ?>?action=products&amp;category=nu&amp;type=bo">Bộ đồ thể thao nữ</a></li>
+                            <li><a href="<?= BASE_URL ?>?action=products&amp;gender=nu">Tất cả đồ Nữ</a></li>
+                            <?php foreach ($menuCategories['nu'] as $cat): ?>
+                                <?php
+                                    $catId   = (int) ($cat['categories_id'] ?? 0);
+                                    $catName = trim((string) ($cat['categories_name'] ?? ''));
+                                    if ($catId <= 0 || $catName === '') continue;
+                                ?>
+                                <li>
+                                    <a href="<?= BASE_URL ?>?action=products&amp;category_id=<?= $catId ?>&amp;gender=nu">
+                                        <?= htmlspecialchars($catName, ENT_QUOTES, 'UTF-8') ?>
+                                    </a>
+                                </li>
+                            <?php endforeach; ?>
                         </ul>
                     </li>
 
                     <li class="has-submenu">
-                        <a href="<?= BASE_URL ?>?action=products&amp;category=phu-kien">Phụ kiện <span class="caret">&#9662;</span></a>
+                        <a href="<?= BASE_URL ?>?action=products&amp;gender=phu-kien">Phụ kiện <span class="caret">&#9662;</span></a>
                         <ul class="submenu">
-                            <li><a href="<?= BASE_URL ?>?action=products&amp;category=phu-kien&amp;type=giay">Giày &amp; dép thể thao</a></li>
-                            <li><a href="<?= BASE_URL ?>?action=products&amp;category=phu-kien&amp;type=balo">Balo &amp; túi thể thao</a></li>
-                            <li><a href="<?= BASE_URL ?>?action=products&amp;category=phu-kien&amp;type=khac">Mũ &amp; phụ kiện khác</a></li>
+                            <?php foreach ($menuCategories['phu_kien'] as $cat): ?>
+                                <?php
+                                    $catId   = (int) ($cat['categories_id'] ?? 0);
+                                    $catName = trim((string) ($cat['categories_name'] ?? ''));
+                                    if ($catId <= 0 || $catName === '') continue;
+                                ?>
+                                <li>
+                                    <a href="<?= BASE_URL ?>?action=products&amp;category_id=<?= $catId ?>">
+                                        <?= htmlspecialchars($catName, ENT_QUOTES, 'UTF-8') ?>
+                                    </a>
+                                </li>
+                            <?php endforeach; ?>
                         </ul>
                     </li>
 
-                    <li>
-                        <a href="<?= BASE_URL ?>?action=products&amp;filter=new">Sản phẩm mới</a>
+                    <li class="has-submenu">
+                        <a href="<?= BASE_URL ?>?action=products&amp;filter=new">Sản phẩm mới <span class="caret">&#9662;</span></a>
+                        <ul class="submenu">
+                            <li><a href="<?= BASE_URL ?>?action=products&amp;filter=new">Tất cả sản phẩm mới</a></li>
+                            <?php foreach ($menuCategories['all'] as $cat): ?>
+                                <?php
+                                    $catId   = (int) ($cat['categories_id'] ?? 0);
+                                    $catName = trim((string) ($cat['categories_name'] ?? ''));
+                                    if ($catId <= 0 || $catName === '') continue;
+                                ?>
+                                <li>
+                                    <a href="<?= BASE_URL ?>?action=products&amp;filter=new&amp;category_id=<?= $catId ?>">
+                                        <?= htmlspecialchars($catName, ENT_QUOTES, 'UTF-8') ?> mới
+                                    </a>
+                                </li>
+                            <?php endforeach; ?>
+                        </ul>
                     </li>
 
                     <li>
