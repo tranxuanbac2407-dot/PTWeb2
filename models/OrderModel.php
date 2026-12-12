@@ -59,6 +59,30 @@ class OrderModel extends BaseModel
         } catch (Throwable $e) {}
 
         try {
+            $this->pdo->exec("ALTER TABLE {$this->table} ADD COLUMN `refund_method` VARCHAR(30) NULL AFTER `refund_status`");
+        } catch (Throwable $e) {}
+
+        try {
+            $this->pdo->exec("ALTER TABLE {$this->table} ADD COLUMN `refund_transaction_id` VARCHAR(100) NULL AFTER `refund_method`");
+        } catch (Throwable $e) {}
+
+        try {
+            $this->pdo->exec("ALTER TABLE {$this->table} ADD COLUMN `refund_confirmed_at` DATETIME NULL AFTER `refund_transaction_id`");
+        } catch (Throwable $e) {}
+
+        try {
+            $this->pdo->exec("ALTER TABLE {$this->table} ADD COLUMN `refund_confirmed_by` INT NULL AFTER `refund_confirmed_at`");
+        } catch (Throwable $e) {}
+
+        try {
+            $this->pdo->exec("ALTER TABLE {$this->table} ADD COLUMN `return_received_at` DATETIME NULL AFTER `refund_confirmed_by`");
+        } catch (Throwable $e) {}
+
+        try {
+            $this->pdo->exec("ALTER TABLE {$this->table} ADD COLUMN `return_received_by` INT NULL AFTER `return_received_at`");
+        } catch (Throwable $e) {}
+
+        try {
             // Tự động đồng bộ: mọi đơn hàng online mà admin đã chuyển sang shipping hoặc completed đều là paid
             $this->pdo->exec("UPDATE {$this->table} SET payment_status = 'paid' WHERE payment_method != 'cod' AND order_status IN ('shipping', 'completed') AND (payment_status IS NULL OR payment_status != 'paid')");
         } catch (Throwable $e) {}
