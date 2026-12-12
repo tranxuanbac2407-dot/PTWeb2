@@ -1387,43 +1387,6 @@ label:focus-visible {
     color: #ffffff;
 }
 
-.product-actions-hover {
-    position: absolute;
-    bottom: 0.65rem;
-    right: 0.65rem;
-    display: flex;
-    gap: 0.4rem;
-    z-index: 4;
-    opacity: 0;
-    transform: translateY(8px);
-    transition: all 0.22s ease;
-}
-
-.sx-card:hover .product-actions-hover {
-    opacity: 1;
-    transform: translateY(0);
-}
-
-.btn-action-icon {
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    background: #ffffff;
-    color: var(--sx-primary);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
-    font-size: 1.05rem;
-    transition: all 0.2s ease;
-}
-
-.btn-action-icon:hover {
-    background: var(--sx-accent);
-    color: #ffffff;
-    transform: scale(1.1);
-}
-
 .product-info {
     padding: 1rem;
     display: flex;

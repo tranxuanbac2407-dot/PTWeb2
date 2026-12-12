@@ -16,7 +16,7 @@ $orderDate = !empty($order['order_date']) ? date('d/m/Y - H:i:s', strtotime($ord
 function get_order_success_payment_name($method) {
     switch ($method) {
         case 'banking': return 'Chuyển khoản ngân hàng (VietQR 24/7)';
-        case 'momo':    return 'Ví điện tử MoMo';
+        case 'momo':    return 'Ví điện tử MoMo (đơn cũ)';
         case 'cod':
         default:        return 'Thanh toán tiền mặt khi nhận hàng (COD)';
     }
@@ -166,7 +166,7 @@ $qrUrl = function_exists('get_vietqr_url') ? get_vietqr_url($total, 'SPORTIX DH'
 
             <!-- Cột phải: Mã QR thanh toán Online (nếu có) & Danh sách sản phẩm đã đặt -->
             <div class="col-12 col-lg-7">
-                <?php if ($paymentMethod === 'banking' || $paymentMethod === 'momo'): ?>
+                <?php if ($paymentMethod === 'banking'): ?>
                     <!-- Khối mã QR thanh toán Online VietQR -->
                     <div class="sx-card p-4 mb-4 shadow-sm border border-primary border-opacity-25" id="qr-payment-card" style="background: linear-gradient(to bottom, #f0fdf4, #ffffff);">
                         <div class="d-flex align-items-center justify-content-between pb-2 mb-3 border-bottom flex-wrap gap-2">
@@ -195,7 +195,7 @@ $qrUrl = function_exists('get_vietqr_url') ? get_vietqr_url($total, 'SPORTIX DH'
                                          loading="lazy">
                                 </div>
                                 <div class="small text-muted mt-2">
-                                    <i class="bi bi-phone me-1"></i>Quét bằng App Ngân hàng hoặc Ví MoMo
+                                    <i class="bi bi-phone me-1"></i>Quét bằng ứng dụng ngân hàng
                                 </div>
                             </div>
 

@@ -6,7 +6,7 @@
  * - Tiếp nhận & kiểm tra dữ liệu biểu mẫu (server-side).
  * - Gọi UserModel để truy vấn / ghi database.
  * - Quản lý trạng thái đăng nhập qua $_SESSION['user'] (đúng quy ước với Header).
- * - Giữ nguyên $_SESSION['cart'] của chức năng giỏ hàng.
+ * - Phân tách giỏ hàng theo tài khoản trong session.
  */
 class AuthController
 {
@@ -203,6 +203,10 @@ class AuthController
             } else {
                 // Đăng nhập thành công -> chống session fixation
                 session_regenerate_id(true);
+                $continueGuestCheckout = cart_session_owner_key($_SESSION['cart_owner_id'] ?? null) === 'guest'
+                    && ($_SESSION['login_redirect'] ?? null) === 'checkout'
+                    && !empty($_SESSION['checkout_items']);
+                cart_session_switch_owner((int) $user['id'], $continueGuestCheckout);
 
                 // Quy ước với Header SPORTIX (giữ nguyên khóa 'user')
                 $_SESSION['user'] = [
@@ -212,7 +216,6 @@ class AuthController
                     'role'     => $user['role'],
                 ];
 
-                // $_SESSION['cart'] được giữ nguyên (không đụng tới).
                 $this->redirect($this->resolveLoginRedirect());
             }
         }
@@ -226,7 +229,9 @@ class AuthController
 
     public function logout()
     {
-        // Chỉ xóa trạng thái đăng nhập và dữ liệu đơn hàng tạm, KHÔNG xóa giỏ hàng.
+        cart_session_switch_owner(null);
+
+        // Xóa trạng thái đăng nhập và dữ liệu đơn hàng tạm sau khi đã lưu giỏ của tài khoản.
         unset($_SESSION['user'], $_SESSION['login_redirect'], $_SESSION['last_checkout_phone'], $_SESSION['recent_orders'], $_SESSION['last_order_id']);
 
         // Đổi id phiên để tránh session fixation.

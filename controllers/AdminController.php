@@ -1139,7 +1139,7 @@ class AdminController extends BaseController
         $payStatus = (string) ($order['payment_status'] ?? 'unpaid');
 
         // Quy tắc nghiệp vụ quan trọng:
-        // Đơn hàng thanh toán Online (banking, momo,...): chỉ có thanh toán thành công thì mới được giao hàng.
+        // Đơn không phải COD chỉ được chuyển sang giao hàng sau khi xác nhận thanh toán.
         // Thanh toán khi nhận hàng (COD) là chuyện khác: COD thanh toán tiền mặt lúc nhận nên được giao bình thường.
         if ($payMethod !== 'cod' && $status === 'shipping' && $payStatus !== 'paid') {
             $this->setFlash('error', 'Đơn hàng thanh toán Online chưa được thanh toán thành công! Chỉ có thanh toán thành công thì mới được giao hàng. Vui lòng bấm nút "Xác nhận đã thanh toán & Bắt đầu giao hàng" bên dưới khi tiền đã về tài khoản.');
@@ -1163,7 +1163,7 @@ class AdminController extends BaseController
     }
 
     /**
-     * Admin xác nhận đã thanh toán thành công cho đơn hàng Online và chuyển sang trạng thái đang giao hàng.
+     * Admin xác nhận đã nhận tiền chuyển khoản ngân hàng và cập nhật trạng thái đơn hàng.
      */
     public function orderConfirmPayment()
     {
@@ -1195,8 +1195,8 @@ class AdminController extends BaseController
         $payMethod = (string) ($order['payment_method'] ?? 'cod');
         $payStatus = (string) ($order['payment_status'] ?? 'unpaid');
 
-        if ($payMethod === 'cod' || !in_array($payStatus, ['unpaid', 'pending_confirm'], true)) {
-            $this->setFlash('error', 'Đơn hàng không đủ điều kiện xác nhận thanh toán Online.');
+        if ($payMethod !== 'banking' || !in_array($payStatus, ['unpaid', 'pending_confirm'], true)) {
+            $this->setFlash('error', 'Đơn hàng không đủ điều kiện xác nhận thanh toán chuyển khoản ngân hàng.');
             $this->redirect('?action=admin-order-detail&id=' . $id);
         }
 
@@ -1305,6 +1305,46 @@ class AdminController extends BaseController
         $this->processReturnDecision('reject');
     }
 
+    public function returnReceived()
+    {
+        $admin = $this->requireAdmin();
+
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            $this->redirect('?action=admin-returns');
+        }
+
+        if (!$this->csrfValid()) {
+            $this->setFlash('error', 'Phiên làm việc đã hết hạn. Vui lòng tải lại trang và thử lại.');
+            $this->redirect('?action=admin-returns');
+        }
+
+        $id = (int) ($_POST['order_id'] ?? 0);
+        if ($id <= 0) {
+            $this->setFlash('error', 'Mã yêu cầu hoàn hàng không hợp lệ.');
+            $this->redirect('?action=admin-returns');
+        }
+
+        $orderModel = new OrderModel();
+        $order = $orderModel->getReturnRequestById($id);
+        if (!$order || ($order['order_status'] ?? '') !== 'return_accepted') {
+            $this->setFlash('error', 'Chỉ có thể xác nhận thu hồi hàng cho yêu cầu đã được chấp nhận.');
+            $this->redirect('?action=admin-return-detail&id=' . $id);
+        }
+
+        if (empty($_POST['confirm_received'])) {
+            $this->setFlash('error', 'Vui lòng xác nhận đã thực sự thu hồi hàng trước khi ghi nhận.');
+            $this->redirect('?action=admin-return-detail&id=' . $id);
+        }
+
+        if ($orderModel->confirmReturnReceived($id, (int) ($admin['id'] ?? 0))) {
+            $this->setFlash('success', 'Đã ghi nhận thu hồi hàng. Trạng thái hoàn tiền chưa thay đổi; hãy thực hiện chuyển tiền trước khi xác nhận hoàn tiền.');
+        } else {
+            $this->setFlash('error', 'Không thể xác nhận thu hồi hàng lần nữa hoặc dữ liệu đã thay đổi.');
+        }
+
+        $this->redirect('?action=admin-return-detail&id=' . $id);
+    }
+
     private function processReturnDecision($decision)
     {
         $this->requireAdmin();
@@ -1350,7 +1390,7 @@ class AdminController extends BaseController
 
         if ($success) {
             if ($decision === 'accept') {
-                $this->setFlash('success', 'Đã chấp nhận yêu cầu hoàn hàng cho đơn #' . $id . '. Vui lòng tiến hành thu hồi hàng và xác nhận hoàn tiền ở bước tiếp theo.');
+                $this->setFlash('success', 'Đã chấp nhận yêu cầu hoàn hàng cho đơn #' . $id . '. Tiếp theo, ghi nhận thu hồi hàng; chỉ xác nhận hoàn tiền sau khi Admin đã thực hiện chuyển tiền.');
             } else {
                 $this->setFlash('success', 'Đã từ chối yêu cầu hoàn hàng cho đơn #' . $id . ' với lý do: ' . $rejectReason);
             }
@@ -1363,7 +1403,7 @@ class AdminController extends BaseController
 
     public function returnComplete()
     {
-        $this->requireAdmin();
+        $admin = $this->requireAdmin();
 
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             $this->redirect('?action=admin-returns');
@@ -1393,32 +1433,25 @@ class AdminController extends BaseController
             $this->redirect('?action=admin-return-detail&id=' . $id);
         }
 
-        $confirmReceived = !empty($_POST['confirm_received']);
-        $confirmRefunded = !empty($_POST['confirm_refunded']);
-        if (!$confirmReceived || !$confirmRefunded) {
-            $this->setFlash('error', 'Vui lòng tích xác nhận đầy đủ 2 bước: (1) Đã thu hồi hàng nguyên tem mác và (2) Đã hoàn tiền cho khách trước khi hoàn tất.');
+        if (empty($order['return_received_at'])) {
+            $this->setFlash('error', 'Cần xác nhận đã thu hồi hàng trước khi ghi nhận hoàn tiền.');
+            $this->redirect('?action=admin-return-detail&id=' . $id);
+        }
+        if (($order['refund_status'] ?? '') === 'refunded' || ($order['payment_status'] ?? '') === 'refunded') {
+            $this->setFlash('error', 'Yêu cầu này đã được ghi nhận hoàn tiền hoặc dữ liệu thanh toán đã ở trạng thái refunded.');
             $this->redirect('?action=admin-return-detail&id=' . $id);
         }
 
-        $payMethod    = (string) ($order['payment_method'] ?? 'cod');
-        $refundMethod = trim((string) ($_POST['refund_method'] ?? ''));
-        $refundNote   = trim((string) ($_POST['refund_note'] ?? ''));
-
-        if ($refundMethod === '') {
-            $refundMethod = ($payMethod === 'cod')
-                ? 'Hoàn tiền mặt khi thu hồi hàng COD'
-                : 'Chuyển khoản hoàn tiền về tài khoản thanh toán Online ban đầu';
-        }
-
-        $fullRefundNote = $refundMethod;
-        if ($refundNote !== '') {
-            $fullRefundNote .= ' — Ghi chú/Mã GD: ' . $refundNote;
-        }
-
-        $success = $orderModel->completeReturn($id, $fullRefundNote);
+        $success = $orderModel->completeReturn(
+            $id,
+            'bank_transfer',
+            null,
+            null,
+            (int) ($admin['id'] ?? 0)
+        );
 
         if ($success) {
-            $this->setFlash('success', 'Đã xác nhận thu hồi hàng và hoàn tiền thành công cho đơn #' . $id . ' (' . $refundMethod . ').');
+            $this->setFlash('success', 'Đã ghi nhận Admin xác nhận đã chuyển khoản hoàn tiền cho đơn #' . $id . '. Hệ thống không tự chuyển hoặc xác minh giao dịch ngân hàng.');
         } else {
             $this->setFlash('error', 'Không thể cập nhật hoàn tất hoàn hàng #' . $id . '. Vui lòng thử lại.');
         }

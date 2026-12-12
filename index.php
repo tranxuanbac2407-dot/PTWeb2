@@ -4,6 +4,7 @@ require_once './configs/env.php';
 require_once './configs/helper.php';
 
 session_start();
+cart_session_activate_current_owner();
 
 spl_autoload_register(function ($class) {
     $fileName = "$class.php";

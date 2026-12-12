@@ -55,6 +55,9 @@ $wardLabel     = $oldValue('ward_label');
 $manualValue   = $oldValue('manual_address');
 $noteValue     = $oldValue('note');
 $paymentValue  = $oldValue('payment_method', 'cod');
+if (!in_array($paymentValue, ['cod', 'banking'], true)) {
+    $paymentValue = 'cod';
+}
 
 $addressManualAllowed = !empty($addressManualAllowed);
 $showManualBlock = $addressManualAllowed || !$addressDataAvailable;
@@ -220,7 +223,7 @@ $addressMode = $oldValue('address_mode', $showManualBlock ? 'manual' : 'structur
                         <div class="payment-methods-list d-flex flex-column gap-3">
                             <!-- COD -->
                             <label class="payment-method-item d-flex align-items-center p-3 border rounded-3 cursor-pointer">
-                                <input type="radio" name="payment_method" value="cod" class="form-check-input me-3" <?= $paymentValue === 'cod' ? 'checked' : '' ?>>
+                                <input type="radio" name="payment_method" value="cod" class="form-check-input me-3" required <?= $paymentValue === 'cod' ? 'checked' : '' ?>>
                                 <div class="flex-grow-1">
                                     <div class="fw-bold d-flex align-items-center gap-2">
                                         <i class="bi bi-cash-coin text-success fs-5"></i>
@@ -232,7 +235,7 @@ $addressMode = $oldValue('address_mode', $showManualBlock ? 'manual' : 'structur
 
                             <!-- Chuyển khoản ngân hàng -->
                             <label class="payment-method-item d-flex align-items-start p-3 border rounded-3 cursor-pointer">
-                                <input type="radio" name="payment_method" value="banking" class="form-check-input me-3 mt-1" <?= $paymentValue === 'banking' ? 'checked' : '' ?>>
+                                <input type="radio" name="payment_method" value="banking" class="form-check-input me-3 mt-1" required <?= $paymentValue === 'banking' ? 'checked' : '' ?>>
                                 <div class="flex-grow-1">
                                     <div class="fw-bold d-flex align-items-center justify-content-between flex-wrap gap-1">
                                         <span class="d-flex align-items-center gap-2">
@@ -244,17 +247,6 @@ $addressMode = $oldValue('address_mode', $showManualBlock ? 'manual' : 'structur
                                 </div>
                             </label>
 
-                            <!-- MoMo -->
-                            <label class="payment-method-item d-flex align-items-center p-3 border rounded-3 cursor-pointer">
-                                <input type="radio" name="payment_method" value="momo" class="form-check-input me-3" <?= $paymentValue === 'momo' ? 'checked' : '' ?>>
-                                <div class="flex-grow-1">
-                                    <div class="fw-bold d-flex align-items-center gap-2">
-                                        <i class="bi bi-phone text-danger fs-5"></i>
-                                        Ví điện tử MoMo
-                                    </div>
-                                    <div class="small text-muted mt-1">Thanh toán an toàn, tức thì qua ứng dụng ví MoMo.</div>
-                                </div>
-                            </label>
                         </div>
                     </div>
                 </div>

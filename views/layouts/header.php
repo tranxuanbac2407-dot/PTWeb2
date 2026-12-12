@@ -2,7 +2,7 @@
 
 // Dữ liệu session do các chức năng đăng nhập/giỏ hàng thiết lập.
 // $_SESSION['user']: mảng ['id'=>..., 'username'=>..., 'role'=>...] (ưu tiên).
-// $_SESSION['cart']: mảng [product_id => so_luong].
+// $_SESSION['cart']: giỏ đang hoạt động; user_carts và guest_cart lưu giỏ theo chủ sở hữu.
 
 $currentUserName = null;
 $currentUserRole = null;

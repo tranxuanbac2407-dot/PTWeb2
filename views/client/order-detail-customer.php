@@ -6,6 +6,7 @@
 
 $order = $order ?? [];
 $items = $items ?? [];
+$returnFormOld = is_array($returnFormOld ?? null) ? $returnFormOld : [];
 
 $ordId     = (int) ($order['order_id'] ?? 0);
 $total     = (float) ($order['total_amount'] ?? 0);
@@ -21,7 +22,7 @@ $isPaidStatus   = (($order['payment_status'] ?? 'unpaid') === 'paid')
 function get_detail_payment_name($method) {
     switch ($method) {
         case 'banking': return 'Chuyển khoản ngân hàng (QR Code)';
-        case 'momo':    return 'Ví điện tử MoMo';
+        case 'momo':    return 'Ví điện tử MoMo (đơn cũ)';
         case 'cod':
         default:        return 'Thanh toán khi nhận hàng (COD)';
     }
@@ -116,10 +117,9 @@ unset($_SESSION['flash_success'], $_SESSION['flash_error']);
                         'returned'        => 4,
                         default           => 1,
                     };
-                    $isOrderRefunded = (($order['payment_status'] ?? '') === 'refunded');
-                    $refundMethodHint = ($order['payment_method'] ?? 'cod') === 'cod'
-                        ? 'Hoàn tiền mặt trực tiếp khi nhân viên đến lấy lại hàng hoặc chuyển khoản ngân hàng theo thông tin khách cung cấp.'
-                        : 'Chuyển khoản hoàn tiền trực tiếp về tài khoản ngân hàng / ví điện tử khách đã thanh toán ban đầu.';
+                    $refundStatus = (string) ($order['refund_status'] ?? '');
+                    $isOrderRefunded = ($refundStatus === 'refunded');
+                    $refundMethodHint = 'Tiền hoàn sẽ được chuyển theo thông tin tài khoản khách cung cấp sau khi yêu cầu được chấp nhận và hàng đã được thu hồi.';
                 ?>
                 <!-- Tiến trình 4 bước Hoàn hàng & Hoàn tiền -->
                 <div class="order-stepper d-flex justify-content-between position-relative flex-wrap gap-3 mb-4 pb-3 border-bottom">
@@ -152,7 +152,7 @@ unset($_SESSION['flash_success'], $_SESSION['flash_error']);
                             <i class="bi bi-cash-coin fs-5"></i>
                         </div>
                         <div class="fw-bold small">4. Hoàn tiền</div>
-                        <div class="text-muted small"><?= $isOrderRefunded ? 'Đã hoàn tiền' : 'Chờ đối soát' ?></div>
+                        <div class="text-muted small"><?= $isOrderRefunded ? 'Admin đã ghi nhận hoàn tiền' : 'Chờ xử lý hoàn tiền' ?></div>
                     </div>
                 </div>
 
@@ -164,7 +164,7 @@ unset($_SESSION['flash_success'], $_SESSION['flash_error']);
                                 <h6 class="fw-bold mb-1 text-dark">Đơn hàng đang chờ Admin duyệt yêu cầu hoàn hàng</h6>
                                 <p class="mb-1 small">Lý do hoàn hàng: <strong><?= htmlspecialchars($order['return_reason'] ?? 'Chưa ghi chú lý do', ENT_QUOTES, 'UTF-8') ?></strong></p>
                                 <small class="text-muted d-block mb-1">SPORTIX đã tiếp nhận yêu cầu và ảnh xác nhận hàng còn nguyên vẹn, còn tem mác.</small>
-                                <small class="text-dark d-block"><i class="bi bi-cash-stack me-1 text-warning"></i><strong>Quy trình hoàn tiền dự kiến:</strong> <?= $refundMethodHint ?></small>
+                                <small class="text-dark d-block"><i class="bi bi-cash-stack me-1 text-warning"></i><strong>Quy trình hoàn tiền dự kiến:</strong> <?= htmlspecialchars($refundMethodHint, ENT_QUOTES, 'UTF-8') ?></small>
 
                                 <?php if (!empty($order['return_image'])): ?>
                                     <div class="mt-3 pt-2 border-top border-warning-subtle d-flex align-items-center gap-3">
@@ -185,7 +185,7 @@ unset($_SESSION['flash_success'], $_SESSION['flash_error']);
                                 <h6 class="fw-bold mb-1 text-dark">Yêu cầu hoàn hàng đã được chấp nhận — Đang hẹn thu hồi hàng</h6>
                                 <p class="mb-1 small">Lý do hoàn hàng: <strong><?= htmlspecialchars($order['return_reason'] ?? 'Chưa ghi chú lý do', ENT_QUOTES, 'UTF-8') ?></strong></p>
                                 <small class="text-muted d-block mb-1">Nhân viên giao nhận SPORTIX sẽ liên hệ đến địa chỉ của bạn để lấy lại hàng còn nguyên tem mác.</small>
-                                <small class="text-dark d-block"><i class="bi bi-cash-stack me-1 text-info"></i><strong>Phương thức hoàn tiền sau khi thu hồi:</strong> <?= $refundMethodHint ?></small>
+                                <small class="text-dark d-block"><i class="bi bi-cash-stack me-1 text-info"></i><strong>Trạng thái hoàn tiền:</strong> <?= $refundStatus === 'refunded' ? 'Admin đã ghi nhận đã thực hiện hoàn tiền.' : 'Đang chờ xử lý; chấp nhận hoàn hàng chưa đồng nghĩa với đã hoàn tiền.' ?></small>
 
                                 <?php if (!empty($order['return_image'])): ?>
                                     <div class="mt-3 pt-2 border-top border-info-subtle d-flex align-items-center gap-3">
@@ -220,12 +220,15 @@ unset($_SESSION['flash_success'], $_SESSION['flash_error']);
                         <div class="d-flex align-items-start">
                             <i class="bi bi-patch-check-fill fs-2 me-3 text-success flex-shrink-0"></i>
                             <div class="flex-grow-1">
-                                <h6 class="fw-bold mb-1 text-success">Hoàn tất thu hồi hàng &amp; Hoàn tiền thành công</h6>
+                                <h6 class="fw-bold mb-1 text-success"><?= $refundStatus === 'refunded' ? 'Đã thu hồi hàng và Admin ghi nhận hoàn tiền' : 'Đã hoàn tất trạng thái hoàn hàng' ?></h6>
                                 <p class="mb-1 small">Lý do hoàn: <?= htmlspecialchars($order['return_reason'] ?? 'Đã tiếp nhận hàng và hoàn tất xử lý.', ENT_QUOTES, 'UTF-8') ?></p>
-                                <?php if (!empty($order['refund_note'])): ?>
-                                    <p class="mb-1 small text-dark"><strong><i class="bi bi-cash-coin me-1 text-success"></i>Chi tiết hoàn tiền:</strong> <?= htmlspecialchars($order['refund_note'], ENT_QUOTES, 'UTF-8') ?></p>
+                                <?php if ($refundStatus === 'refunded'): ?>
+                                    <p class="mb-1 small text-dark"><strong>Trạng thái hoàn tiền:</strong> SPORTIX ghi nhận Admin đã thực hiện hoàn tiền. Hệ thống không xác minh giao dịch ngân hàng.</p>
                                 <?php else: ?>
-                                    <small class="text-muted d-block">SPORTIX đã kiểm tra tem mác, hoàn tất lấy lại hàng và hoàn tiền cho quý khách.</small>
+                                    <p class="mb-1 small text-warning"><strong>Trạng thái hoàn tiền:</strong> Dữ liệu lịch sử chưa có trạng thái hoàn tiền riêng; vui lòng liên hệ SPORTIX để đối soát.</p>
+                                <?php endif; ?>
+                                <?php if ($refundStatus === 'refunded' && !empty($order['refund_note'])): ?>
+                                    <p class="mb-1 small text-dark"><strong><i class="bi bi-cash-coin me-1 text-success"></i>Chi tiết hoàn tiền:</strong> <?= htmlspecialchars($order['refund_note'], ENT_QUOTES, 'UTF-8') ?></p>
                                 <?php endif; ?>
 
                                 <?php if (!empty($order['return_image'])): ?>
@@ -407,7 +410,7 @@ unset($_SESSION['flash_success'], $_SESSION['flash_error']);
 
                 <?php
                     $isCompletedOrEnd = in_array($status, ['completed', 'return_request', 'return_accepted', 'return_rejected', 'returned', 'cancelled'], true);
-                    $showQrBlock = ($isOnlineMethod && !$isCompletedOrEnd);
+                    $showQrBlock = (($order['payment_method'] ?? '') === 'banking' && !$isCompletedOrEnd);
                 ?>
 
                 <?php if ($showQrBlock): ?>
@@ -638,12 +641,12 @@ unset($_SESSION['flash_success'], $_SESSION['flash_error']);
                         <label for="preset_reason" class="form-label fw-semibold">Lý do hoàn hàng <span class="text-danger">*</span></label>
                         <select class="form-select" id="preset_reason" name="preset_reason" required>
                             <option value="">-- Chọn lý do chính --</option>
-                            <option value="Sản phẩm bị lỗi kỹ thuật, bung chỉ, rách vải">Sản phẩm bị lỗi kỹ thuật, bung chỉ, rách vải</option>
-                            <option value="Giao sai sản phẩm (sai mẫu mã, màu sắc hoặc kích cỡ)">Giao sai sản phẩm (sai mẫu mã, màu sắc hoặc kích cỡ)</option>
-                            <option value="Sản phẩm khác với mô tả / hình ảnh trên website">Sản phẩm khác với mô tả / hình ảnh trên website</option>
-                            <option value="Không vừa vặn kích thước, muốn đổi size khác">Không vừa vặn kích thước, muốn đổi size khác</option>
-                            <option value="Hàng bị móp méo, hư hỏng trong quá trình vận chuyển">Hàng bị móp méo, hư hỏng trong quá trình vận chuyển</option>
-                            <option value="Lý do khác">Lý do khác</option>
+                            <option value="Sản phẩm bị lỗi kỹ thuật, bung chỉ, rách vải" <?= ($returnFormOld['preset_reason'] ?? '') === 'Sản phẩm bị lỗi kỹ thuật, bung chỉ, rách vải' ? 'selected' : '' ?>>Sản phẩm bị lỗi kỹ thuật, bung chỉ, rách vải</option>
+                            <option value="Giao sai sản phẩm (sai mẫu mã, màu sắc hoặc kích cỡ)" <?= ($returnFormOld['preset_reason'] ?? '') === 'Giao sai sản phẩm (sai mẫu mã, màu sắc hoặc kích cỡ)' ? 'selected' : '' ?>>Giao sai sản phẩm (sai mẫu mã, màu sắc hoặc kích cỡ)</option>
+                            <option value="Sản phẩm khác với mô tả / hình ảnh trên website" <?= ($returnFormOld['preset_reason'] ?? '') === 'Sản phẩm khác với mô tả / hình ảnh trên website' ? 'selected' : '' ?>>Sản phẩm khác với mô tả / hình ảnh trên website</option>
+                            <option value="Không vừa vặn kích thước, muốn đổi size khác" <?= ($returnFormOld['preset_reason'] ?? '') === 'Không vừa vặn kích thước, muốn đổi size khác' ? 'selected' : '' ?>>Không vừa vặn kích thước, muốn đổi size khác</option>
+                            <option value="Hàng bị móp méo, hư hỏng trong quá trình vận chuyển" <?= ($returnFormOld['preset_reason'] ?? '') === 'Hàng bị móp méo, hư hỏng trong quá trình vận chuyển' ? 'selected' : '' ?>>Hàng bị móp méo, hư hỏng trong quá trình vận chuyển</option>
+                            <option value="Lý do khác" <?= ($returnFormOld['preset_reason'] ?? '') === 'Lý do khác' ? 'selected' : '' ?>>Lý do khác</option>
                         </select>
                     </div>
 
@@ -654,8 +657,60 @@ unset($_SESSION['flash_success'], $_SESSION['flash_error']);
                                   name="detail_reason"
                                   rows="3"
                                   placeholder="Vui lòng mô tả chi tiết lỗi hoặc tình trạng sản phẩm bạn nhận được..."
-                                  required></textarea>
+                                  required><?= htmlspecialchars((string) ($returnFormOld['detail_reason'] ?? ''), ENT_QUOTES, 'UTF-8') ?></textarea>
                     </div>
+
+                    <section class="sx-card p-3 mb-3 border border-primary border-opacity-25" aria-labelledby="refund-account-title">
+                        <h6 id="refund-account-title" class="fw-bold mb-1 text-primary">
+                            <i class="bi bi-bank me-1"></i>Thông tin tài khoản nhận tiền hoàn
+                        </h6>
+                        <p class="small text-muted mb-3">Vui lòng cung cấp tài khoản ngân hàng bạn muốn nhận tiền hoàn. Áp dụng cho mọi phương thức thanh toán ban đầu.</p>
+
+                        <div class="mb-3">
+                            <label for="refund_account_number" class="form-label fw-semibold">Số tài khoản ngân hàng <span class="text-danger">*</span></label>
+                            <input type="text"
+                                   class="form-control"
+                                   id="refund_account_number"
+                                   name="refund_account_number"
+                                   inputmode="numeric"
+                                   pattern="[0-9]{6,30}"
+                                   minlength="6"
+                                   maxlength="30"
+                                   autocomplete="off"
+                                   placeholder="Nhập 6–30 chữ số, không có khoảng trắng"
+                                   value="<?= htmlspecialchars((string) ($returnFormOld['refund_account_number'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                                   required>
+                            <div class="invalid-feedback d-none" id="refund-account-number-error" aria-live="polite"></div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="refund_bank_name" class="form-label fw-semibold">Tên ngân hàng <span class="text-danger">*</span></label>
+                            <input type="text"
+                                   class="form-control"
+                                   id="refund_bank_name"
+                                   name="refund_bank_name"
+                                   maxlength="100"
+                                   autocomplete="organization"
+                                   placeholder="Ví dụ: Vietcombank, MB Bank, BIDV"
+                                   value="<?= htmlspecialchars((string) ($returnFormOld['refund_bank_name'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                                   required>
+                            <div class="invalid-feedback d-none" id="refund-bank-name-error" aria-live="polite"></div>
+                        </div>
+
+                        <div class="mb-0">
+                            <label for="refund_account_holder" class="form-label fw-semibold">Tên chủ tài khoản <span class="text-danger">*</span></label>
+                            <input type="text"
+                                   class="form-control"
+                                   id="refund_account_holder"
+                                   name="refund_account_holder"
+                                   maxlength="100"
+                                   autocomplete="name"
+                                   placeholder="Nhập tên chủ tài khoản như đăng ký tại ngân hàng"
+                                   value="<?= htmlspecialchars((string) ($returnFormOld['refund_account_holder'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                                   required>
+                            <div class="invalid-feedback d-none" id="refund-account-holder-error" aria-live="polite"></div>
+                        </div>
+                    </section>
 
                     <!-- Bổ sung trường tải ảnh chụp hàng còn nguyên tem mác -->
                     <div class="mb-3">
@@ -789,6 +844,67 @@ document.addEventListener('DOMContentLoaded', function() {
         modal.addEventListener('click', function(e) {
             if (e.target === modal) {
                 toggleReturnModal(false);
+            }
+        });
+    }
+
+    const returnForm = document.getElementById('form-return-order');
+    if (returnForm) {
+        const accountNumber = document.getElementById('refund_account_number');
+        const bankName = document.getElementById('refund_bank_name');
+        const accountHolder = document.getElementById('refund_account_holder');
+
+        function setFieldError(input, errorId, message) {
+            const error = document.getElementById(errorId);
+            if (!input || !error) return;
+            error.textContent = message;
+            error.classList.toggle('d-none', message === '');
+            input.classList.toggle('is-invalid', message !== '');
+            input.setAttribute('aria-invalid', message !== '' ? 'true' : 'false');
+        }
+
+        function validateRefundAccount() {
+            const accountValid = accountNumber && /^[0-9]{6,30}$/.test(accountNumber.value);
+            const bankValid = bankName && bankName.value.trim() !== '' && bankName.value.trim().length <= 100;
+            const holderValue = accountHolder ? accountHolder.value.trim() : '';
+            const holderValid = accountHolder && holderValue !== '' && holderValue.length <= 100;
+
+            setFieldError(accountNumber, 'refund-account-number-error', accountValid ? '' : 'Số tài khoản phải có từ 6 đến 30 chữ số, không có khoảng trắng.');
+            setFieldError(bankName, 'refund-bank-name-error', bankValid ? '' : 'Vui lòng nhập tên ngân hàng, tối đa 100 ký tự.');
+            setFieldError(accountHolder, 'refund-account-holder-error', holderValid ? '' : 'Vui lòng nhập tên chủ tài khoản, tối đa 100 ký tự.');
+
+            return accountValid && bankValid && holderValid;
+        }
+
+        [accountNumber, bankName, accountHolder].forEach(function(input) {
+            if (!input) return;
+            input.addEventListener('input', function() {
+                if (input === accountNumber) {
+                    const enteredValue = input.value;
+                    input.value = enteredValue.replace(/[^0-9]/g, '').slice(0, 30);
+                    if (input.value !== enteredValue) {
+                        setFieldError(accountNumber, 'refund-account-number-error', 'Số tài khoản chỉ được chứa chữ số; ký tự không hợp lệ đã được loại bỏ.');
+                        return;
+                    }
+                }
+                validateRefundAccount();
+            });
+            input.addEventListener('invalid', validateRefundAccount);
+            input.addEventListener('blur', function() {
+                if (input === bankName || input === accountHolder) {
+                    input.value = input.value.trim();
+                }
+                validateRefundAccount();
+            });
+        });
+
+        returnForm.addEventListener('submit', function(event) {
+            if (bankName) bankName.value = bankName.value.trim();
+            if (accountHolder) accountHolder.value = accountHolder.value.trim();
+            if (!validateRefundAccount()) {
+                event.preventDefault();
+                const firstInvalid = returnForm.querySelector('.is-invalid');
+                if (firstInvalid) firstInvalid.focus();
             }
         });
     }
