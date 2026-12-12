@@ -43,6 +43,22 @@ class OrderModel extends BaseModel
         } catch (Throwable $e) {}
 
         try {
+            $this->pdo->exec("ALTER TABLE {$this->table} ADD COLUMN `refund_account_number` VARCHAR(30) NULL AFTER `return_reject_reason`");
+        } catch (Throwable $e) {}
+
+        try {
+            $this->pdo->exec("ALTER TABLE {$this->table} ADD COLUMN `refund_bank_name` VARCHAR(100) NULL AFTER `refund_account_number`");
+        } catch (Throwable $e) {}
+
+        try {
+            $this->pdo->exec("ALTER TABLE {$this->table} ADD COLUMN `refund_account_holder` VARCHAR(100) NULL AFTER `refund_bank_name`");
+        } catch (Throwable $e) {}
+
+        try {
+            $this->pdo->exec("ALTER TABLE {$this->table} ADD COLUMN `refund_status` VARCHAR(30) NULL AFTER `refund_account_holder`");
+        } catch (Throwable $e) {}
+
+        try {
             // Tự động đồng bộ: mọi đơn hàng online mà admin đã chuyển sang shipping hoặc completed đều là paid
             $this->pdo->exec("UPDATE {$this->table} SET payment_status = 'paid' WHERE payment_method != 'cod' AND order_status IN ('shipping', 'completed') AND (payment_status IS NULL OR payment_status != 'paid')");
         } catch (Throwable $e) {}
@@ -511,7 +527,27 @@ class OrderModel extends BaseModel
 
             return $statement->rowCount() > 0;
         } catch (Throwable $e) {
-            return false;
+            // Fallback nếu các cột thông tin hoàn tiền ngân hàng chưa tồn tại trong DB
+            try {
+                $sqlFallback = 'UPDATE ' . $this->table . '
+                                SET order_status = :status,
+                                    return_reason = :reason,
+                                    return_image = :image
+                                WHERE order_id = :id
+                                  AND user_id = :user_id
+                                  AND order_status = \'completed\'';
+                $statement = $this->pdo->prepare($sqlFallback);
+                $statement->bindValue(':status', 'return_request');
+                $statement->bindValue(':reason', $reason);
+                $statement->bindValue(':image', $image);
+                $statement->bindValue(':id', $orderId, PDO::PARAM_INT);
+                $statement->bindValue(':user_id', $userId, PDO::PARAM_INT);
+                $statement->execute();
+
+                return $statement->rowCount() > 0;
+            } catch (Throwable $e2) {
+                return false;
+            }
         }
     }
 
