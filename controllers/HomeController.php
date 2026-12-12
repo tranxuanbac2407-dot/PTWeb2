@@ -204,12 +204,21 @@ class HomeController extends BaseController
     public function addToCart()
     {
         $productId = (int) ($_POST['product_id'] ?? $_GET['add'] ?? 0);
-        $quantity  = (int) ($_POST['quantity'] ?? 1);
+        $quantityInput = $_POST['quantity'] ?? 1;
+        $validatedQuantity = is_scalar($quantityInput)
+            ? filter_var((string) $quantityInput, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])
+            : false;
+        $quantity = $validatedQuantity !== false ? (int) $validatedQuantity : 1;
         $variantId = (int) ($_POST['variant_id'] ?? 0);
         $buyNow    = !empty($_POST['buy_now']);
+        unset($_SESSION['buy_now_item']);
 
-        if ($quantity <= 0) {
-            $quantity = 1;
+        if ($buyNow && $validatedQuantity === false) {
+            $_SESSION['flash_error'] = 'Số lượng mua ngay không hợp lệ.';
+            header('Location: ' . BASE_URL . ($productId > 0
+                ? '?action=product-detail&id=' . $productId
+                : '?action=products'));
+            exit;
         }
 
         if ($productId <= 0) {
@@ -230,7 +239,7 @@ class HomeController extends BaseController
         $backToDetail = 'Location: ' . BASE_URL . '?action=product-detail&id=' . $productId;
 
         if ($variantId <= 0) {
-            $_SESSION['flash_error'] = 'Vui lòng chọn màu và size trước khi thêm vào giỏ hàng.';
+            $_SESSION['flash_error'] = 'Vui lòng chọn biến thể phù hợp trên trang chi tiết sản phẩm.';
             header($backToDetail);
             exit;
         }
@@ -246,15 +255,29 @@ class HomeController extends BaseController
         $color    = normalize_variant_value($variant['color'] ?? '');
         $available = (int) ($variant['stock_quantity'] ?? 0);
 
-        if (!isset($_SESSION['cart']) || !is_array($_SESSION['cart'])) {
-            $_SESSION['cart'] = [];
+        $cartKey = $productId . '_v' . $variantId;
+        $currentQty = 0;
+        if (!$buyNow) {
+            if (!isset($_SESSION['cart']) || !is_array($_SESSION['cart'])) {
+                $_SESSION['cart'] = [];
+            }
+            $currentQty = (int) ($_SESSION['cart'][$cartKey]['quantity'] ?? 0);
         }
 
-        $cartKey     = $productId . '_v' . $variantId;
-        $currentQty  = (int) ($_SESSION['cart'][$cartKey]['quantity'] ?? 0);
         if ($available < $currentQty + $quantity) {
             $_SESSION['flash_error'] = 'Biến thể ' . $color . ' - ' . $size . ' chỉ còn ' . $available . ' sản phẩm.';
             header($backToDetail);
+            exit;
+        }
+
+        if ($buyNow) {
+            $_SESSION['buy_now_item'] = [
+                'product_id' => $productId,
+                'variant_id' => $variantId,
+                'quantity' => $quantity,
+            ];
+            $this->requireAuthenticatedUser('checkout');
+            header('Location: ' . BASE_URL . '?action=checkout');
             exit;
         }
 
@@ -275,12 +298,7 @@ class HomeController extends BaseController
         }
 
         $_SESSION['flash_success'] = 'Đã thêm "' . htmlspecialchars($product['product_name']) . '" (' . $size . ', ' . $color . ') vào giỏ hàng!';
-
-        if ($buyNow) {
-            header('Location: ' . BASE_URL . '?action=cart');
-        } else {
-            header($backToDetail);
-        }
+        header($backToDetail);
         exit;
     }
 
@@ -289,6 +307,7 @@ class HomeController extends BaseController
      */
     public function cart()
     {
+        unset($_SESSION['buy_now_item']);
         $cart = $_SESSION['cart'] ?? [];
         $variantModel = new ProductVariantModel();
         $cartStatus = [];
@@ -428,6 +447,7 @@ class HomeController extends BaseController
             exit;
         }
 
+        unset($_SESSION['buy_now_item']);
         $cart = $_SESSION['cart'] ?? [];
         $rawKeys = $_POST['cart_item_ids'] ?? $_POST['selected_keys'] ?? [];
         if (!is_array($rawKeys)) {
@@ -463,19 +483,33 @@ class HomeController extends BaseController
     {
         $this->requireAuthenticatedUser('checkout');
 
-        $selectedKeys = $_SESSION['checkout_items'] ?? [];
-        if (!is_array($selectedKeys) || empty($selectedKeys)) {
-            $_SESSION['flash_error'] = 'Vui lòng chọn sản phẩm trong giỏ hàng trước khi tiến hành thanh toán.';
-            header('Location: ' . BASE_URL . '?action=cart');
-            exit;
-        }
+        if (array_key_exists('buy_now_item', $_SESSION)) {
+            $buyNowItem = $_SESSION['buy_now_item'];
+            [$cart, $errors] = $this->resolveBuyNowItem();
+            if (!empty($errors) || empty($cart)) {
+                unset($_SESSION['buy_now_item']);
+                $_SESSION['flash_error'] = $errors[0] ?? 'Sản phẩm mua ngay không còn hợp lệ.';
+                $productId = is_array($buyNowItem) ? (int) ($buyNowItem['product_id'] ?? 0) : 0;
+                header('Location: ' . BASE_URL . ($productId > 0
+                    ? '?action=product-detail&id=' . $productId
+                    : '?action=products'));
+                exit;
+            }
+        } else {
+            $selectedKeys = $_SESSION['checkout_items'] ?? [];
+            if (!is_array($selectedKeys) || empty($selectedKeys)) {
+                $_SESSION['flash_error'] = 'Vui lòng chọn sản phẩm trong giỏ hàng trước khi tiến hành thanh toán.';
+                header('Location: ' . BASE_URL . '?action=cart');
+                exit;
+            }
 
-        [$cart, $errors] = $this->resolveSelectedCartItems();
-        if (!empty($errors) || empty($cart)) {
-            unset($_SESSION['checkout_items']);
-            $_SESSION['flash_error'] = $errors[0] ?? 'Sản phẩm đã chọn không còn hợp lệ. Vui lòng kiểm tra lại giỏ hàng.';
-            header('Location: ' . BASE_URL . '?action=cart');
-            exit;
+            [$cart, $errors] = $this->resolveSelectedCartItems();
+            if (!empty($errors) || empty($cart)) {
+                unset($_SESSION['checkout_items']);
+                $_SESSION['flash_error'] = $errors[0] ?? 'Sản phẩm đã chọn không còn hợp lệ. Vui lòng kiểm tra lại giỏ hàng.';
+                header('Location: ' . BASE_URL . '?action=cart');
+                exit;
+            }
         }
 
         $addressModel = new AddressModel();
@@ -561,25 +595,41 @@ class HomeController extends BaseController
             exit;
         }
 
-        $selectedKeys = $_SESSION['checkout_items'] ?? [];
-        if (!is_array($selectedKeys) || empty($selectedKeys)) {
-            $_SESSION['flash_error'] = 'Vui lòng chọn sản phẩm trong giỏ hàng trước khi tiến hành đặt hàng.';
-            header('Location: ' . BASE_URL . '?action=cart');
-            exit;
-        }
+        $isBuyNowOrder = array_key_exists('buy_now_item', $_SESSION);
+        if ($isBuyNowOrder) {
+            $buyNowItem = $_SESSION['buy_now_item'];
+            [$cart, $errors] = $this->resolveBuyNowItem();
+            if (!empty($errors) || empty($cart)) {
+                unset($_SESSION['buy_now_item']);
+                $_SESSION['flash_error'] = $errors[0] ?? 'Sản phẩm mua ngay không còn hợp lệ.';
+                $productId = is_array($buyNowItem) ? (int) ($buyNowItem['product_id'] ?? 0) : 0;
+                header('Location: ' . BASE_URL . ($productId > 0
+                    ? '?action=product-detail&id=' . $productId
+                    : '?action=products'));
+                exit;
+            }
+        } else {
+            $selectedKeys = $_SESSION['checkout_items'] ?? [];
+            if (!is_array($selectedKeys) || empty($selectedKeys)) {
+                $_SESSION['flash_error'] = 'Vui lòng chọn sản phẩm trong giỏ hàng trước khi tiến hành đặt hàng.';
+                header('Location: ' . BASE_URL . '?action=cart');
+                exit;
+            }
 
-        [$cart, $errors] = $this->resolveSelectedCartItems();
-        if (!empty($errors) || empty($cart)) {
-            unset($_SESSION['checkout_items']);
-            $_SESSION['flash_error'] = $errors[0] ?? 'Sản phẩm đã chọn không còn hợp lệ. Vui lòng kiểm tra lại giỏ hàng.';
-            header('Location: ' . BASE_URL . '?action=cart');
-            exit;
+            [$cart, $errors] = $this->resolveSelectedCartItems();
+            if (!empty($errors) || empty($cart)) {
+                unset($_SESSION['checkout_items']);
+                $_SESSION['flash_error'] = $errors[0] ?? 'Sản phẩm đã chọn không còn hợp lệ. Vui lòng kiểm tra lại giỏ hàng.';
+                header('Location: ' . BASE_URL . '?action=cart');
+                exit;
+            }
         }
 
         $phoneInput    = $_POST['phone'] ?? '';
         $receiverName  = trim((string) ($_POST['receiver_name'] ?? ''));
         $phone         = is_string($phoneInput) ? $phoneInput : '';
-        $paymentMethod = trim((string) ($_POST['payment_method'] ?? 'cod'));
+        $paymentMethodInput = $_POST['payment_method'] ?? 'cod';
+        $paymentMethod = is_string($paymentMethodInput) ? trim($paymentMethodInput) : '';
         $note          = trim((string) ($_POST['note'] ?? ''));
 
         $addressDetail  = trim((string) ($_POST['address_detail'] ?? ''));
@@ -596,6 +646,10 @@ class HomeController extends BaseController
 
         // Validation thông tin người nhận
         $errors = [];
+        if (!in_array($paymentMethod, ['cod', 'banking'], true)) {
+            $errors[] = 'Phương thức thanh toán không hợp lệ. Vui lòng chọn COD hoặc chuyển khoản ngân hàng.';
+        }
+
         if ($receiverName === '') {
             $errors[] = 'Vui lòng nhập họ và tên người nhận hàng.';
         }
@@ -687,10 +741,14 @@ class HomeController extends BaseController
         $orderId = $orderModel->createOrder($orderData, $cart);
 
         if ($orderId > 0) {
-            foreach (array_keys($cart) as $cartKey) {
-                unset($_SESSION['cart'][$cartKey]);
+            if ($isBuyNowOrder) {
+                unset($_SESSION['buy_now_item']);
+            } else {
+                foreach (array_keys($cart) as $cartKey) {
+                    unset($_SESSION['cart'][$cartKey]);
+                }
+                unset($_SESSION['checkout_items']);
             }
-            unset($_SESSION['checkout_items']);
             unset($_SESSION['address_manual_allowed']);
 
             header('Location: ' . BASE_URL . '?action=order-success&id=' . $orderId);
@@ -772,6 +830,18 @@ class HomeController extends BaseController
             exit;
         }
 
+        if (($order['payment_method'] ?? '') !== 'banking') {
+            $message = 'Chỉ đơn hàng chuyển khoản ngân hàng mới hỗ trợ xác nhận thanh toán QR.';
+            if (($_POST['ajax'] ?? '') === '1') {
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode(['success' => false, 'message' => $message]);
+                exit;
+            }
+            $_SESSION['flash_error'] = $message;
+            header('Location: ' . BASE_URL . '?action=order-detail&id=' . $orderId);
+            exit;
+        }
+
         $currentPayStatus = (string) ($order['payment_status'] ?? 'unpaid');
         if ($currentPayStatus !== 'paid' && $currentPayStatus !== 'refunded') {
             $orderModel->updatePaymentStatus($orderId, 'pending_confirm');
@@ -847,6 +917,11 @@ class HomeController extends BaseController
 
         $items = $orderModel->getOrderItems($orderId);
         $csrfToken = $this->csrfToken();
+        $returnFormOld = $_SESSION['return_form_old'] ?? [];
+        if (!is_array($returnFormOld) || (int) ($returnFormOld['order_id'] ?? 0) !== $orderId) {
+            $returnFormOld = [];
+        }
+        unset($_SESSION['return_form_old']);
 
         $title = 'Chi tiết đơn hàng #' . $orderId . ' | SPORTIX';
         $view  = 'client/order-detail-customer';
@@ -873,12 +948,52 @@ class HomeController extends BaseController
         }
 
         $orderId = (int) ($_POST['order_id'] ?? 0);
-        $presetReason = trim($_POST['preset_reason'] ?? '');
-        $detailReason = trim($_POST['detail_reason'] ?? '');
+        $presetReason = isset($_POST['preset_reason']) && is_string($_POST['preset_reason']) ? trim($_POST['preset_reason']) : '';
+        $detailReason = isset($_POST['detail_reason']) && is_string($_POST['detail_reason']) ? trim($_POST['detail_reason']) : '';
+        $accountNumber = isset($_POST['refund_account_number']) && is_string($_POST['refund_account_number'])
+            ? $_POST['refund_account_number']
+            : '';
+        $bankName = isset($_POST['refund_bank_name']) && is_string($_POST['refund_bank_name'])
+            ? trim($_POST['refund_bank_name'])
+            : '';
+        $accountHolder = isset($_POST['refund_account_holder']) && is_string($_POST['refund_account_holder'])
+            ? trim($_POST['refund_account_holder'])
+            : '';
 
         if ($orderId <= 0) {
             $_SESSION['flash_error'] = 'Mã đơn hàng không hợp lệ.';
             header('Location: ' . BASE_URL . '?action=order-history');
+            exit;
+        }
+
+        $rememberForm = function () use ($orderId, $presetReason, $detailReason, $accountNumber, $bankName, $accountHolder) {
+            $_SESSION['return_form_old'] = [
+                'order_id' => $orderId,
+                'preset_reason' => $presetReason,
+                'detail_reason' => $detailReason,
+                'refund_account_number' => strlen($accountNumber) <= 30 ? $accountNumber : '',
+                'refund_bank_name' => mb_strlen($bankName) <= 100 ? $bankName : '',
+                'refund_account_holder' => mb_strlen($accountHolder) <= 100 ? $accountHolder : '',
+            ];
+        };
+        $returnDetailUrl = BASE_URL . '?action=order-detail&id=' . $orderId . '#return-modal';
+
+        if (!preg_match('/\A[0-9]{6,30}\z/', $accountNumber)) {
+            $rememberForm();
+            $_SESSION['flash_error'] = 'Số tài khoản phải có từ 6 đến 30 chữ số, không chứa khoảng trắng hoặc ký tự khác.';
+            header('Location: ' . $returnDetailUrl);
+            exit;
+        }
+        if ($bankName === '' || mb_strlen($bankName) > 100) {
+            $rememberForm();
+            $_SESSION['flash_error'] = 'Vui lòng nhập tên ngân hàng không quá 100 ký tự.';
+            header('Location: ' . $returnDetailUrl);
+            exit;
+        }
+        if ($accountHolder === '' || mb_strlen($accountHolder) > 100) {
+            $rememberForm();
+            $_SESSION['flash_error'] = 'Vui lòng nhập tên chủ tài khoản không quá 100 ký tự.';
+            header('Location: ' . $returnDetailUrl);
             exit;
         }
 
@@ -888,23 +1003,26 @@ class HomeController extends BaseController
         }
 
         if (trim($fullReason) === '') {
+            $rememberForm();
             $_SESSION['flash_error'] = 'Vui lòng chọn hoặc điền lý do hoàn hàng.';
-            header('Location: ' . BASE_URL . '?action=order-detail&id=' . $orderId);
+            header('Location: ' . $returnDetailUrl);
             exit;
         }
 
         // Bắt buộc khách hàng phải tải ảnh sản phẩm còn nguyên vẹn, còn tem mác
         $returnImage = $_FILES['return_image'] ?? null;
         if (empty($returnImage) || !isset($returnImage['error']) || $returnImage['error'] === UPLOAD_ERR_NO_FILE) {
+            $rememberForm();
             $_SESSION['flash_error'] = 'Vui lòng chụp và tải lên ảnh sản phẩm còn nguyên vẹn, còn nguyên tem mác để SPORTIX xác nhận hoàn tiền và đến lấy lại hàng.';
-            header('Location: ' . BASE_URL . '?action=order-detail&id=' . $orderId);
+            header('Location: ' . $returnDetailUrl);
             exit;
         }
 
         $imageError = null;
         if (!is_valid_image_upload($returnImage, $imageError)) {
+            $rememberForm();
             $_SESSION['flash_error'] = $imageError ?: 'Tệp ảnh tải lên không hợp lệ.';
-            header('Location: ' . BASE_URL . '?action=order-detail&id=' . $orderId);
+            header('Location: ' . $returnDetailUrl);
             exit;
         }
 
@@ -912,24 +1030,37 @@ class HomeController extends BaseController
         try {
             $savedImagePath = upload_file('returns', $returnImage);
         } catch (Throwable $e) {
+            $rememberForm();
             $_SESSION['flash_error'] = 'Không thể lưu ảnh tải lên: ' . $e->getMessage();
-            header('Location: ' . BASE_URL . '?action=order-detail&id=' . $orderId);
+            header('Location: ' . $returnDetailUrl);
             exit;
         }
 
         $orderModel = new OrderModel();
-        $success = $orderModel->requestReturn($orderId, (int) $authenticatedUser['id'], $fullReason, $savedImagePath);
+        $success = $orderModel->requestReturn(
+            $orderId,
+            (int) $authenticatedUser['id'],
+            $fullReason,
+            $savedImagePath,
+            $accountNumber,
+            $bankName,
+            $accountHolder
+        );
 
         if ($success) {
+            unset($_SESSION['return_form_old']);
             $_SESSION['flash_success'] = 'Đã gửi yêu cầu hoàn hàng cho đơn #' . $orderId . '! SPORTIX đã tiếp nhận ảnh xác nhận còn tem mác và sẽ liên hệ xác nhận hoàn tiền, hẹn lịch đến lấy lại hàng tận nơi.';
         } else {
+            $rememberForm();
             if ($savedImagePath) {
                 delete_upload_file($savedImagePath);
             }
             $_SESSION['flash_error'] = 'Không thể gửi yêu cầu hoàn hàng. Đơn hàng không ở trạng thái giao thành công hoặc đã được yêu cầu trước đó.';
         }
 
-        header('Location: ' . BASE_URL . '?action=order-detail&id=' . $orderId);
+        header('Location: ' . ($success
+            ? BASE_URL . '?action=order-detail&id=' . $orderId
+            : $returnDetailUrl));
         exit;
     }
 
@@ -1005,10 +1136,10 @@ class HomeController extends BaseController
         return array_values($keys);
     }
 
-    private function resolveSelectedCartItems()
+    private function resolveSelectedCartItems(?array $cart = null, ?array $rawKeys = null)
     {
-        $cart = $_SESSION['cart'] ?? [];
-        $rawKeys = $_SESSION['checkout_items'] ?? [];
+        $cart = $cart ?? ($_SESSION['cart'] ?? []);
+        $rawKeys = $rawKeys ?? ($_SESSION['checkout_items'] ?? []);
 
         if (!is_array($rawKeys) || empty($rawKeys) || empty($cart)) {
             return [[], []];
@@ -1087,6 +1218,23 @@ class HomeController extends BaseController
         }
 
         return [$orderedItems, array_values(array_unique($errors))];
+    }
+
+    private function resolveBuyNowItem()
+    {
+        $item = $_SESSION['buy_now_item'] ?? null;
+        if (!is_array($item)) {
+            return [[], ['Sản phẩm mua ngay không còn hợp lệ.']];
+        }
+
+        $productId = (int) ($item['product_id'] ?? 0);
+        $variantId = (int) ($item['variant_id'] ?? 0);
+        $cartKey = $productId . '_v' . $variantId;
+
+        return $this->resolveSelectedCartItems(
+            [$cartKey => $item],
+            [$cartKey]
+        );
     }
 
     private function forgetCheckoutKey($cartKey)

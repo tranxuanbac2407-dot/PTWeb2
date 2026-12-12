@@ -1,7 +1,7 @@
 <?php
 /**
  * views/partials/product-card.php
- * Card hiển thị sản phẩm dùng chung cho Trang chủ, Tìm kiếm, Danh sách sản phẩm.
+ * Card hiển thị sản phẩm dùng chung cho Trang chủ, Danh sách sản phẩm và sản phẩm liên quan.
  *
  * Yêu cầu biến đầu vào:
  * @var array  $product  Mảng thông tin sản phẩm
@@ -68,16 +68,6 @@ $badgeMode = $cardBadge ?? '';
             <?php if ($discountPercent > 0): ?>
                 <span class="badge-tag badge-discount">-<?= $discountPercent ?>%</span>
             <?php endif; ?>
-        </div>
-
-        <!-- Nút thao tác nhanh khi rê chuột -->
-        <div class="product-actions-hover">
-            <a href="<?= $detailUrl ?>" class="btn-action-icon" title="Xem chi tiết" aria-label="Xem chi tiết">
-                <i class="bi bi-eye"></i>
-            </a>
-            <a href="<?= BASE_URL ?>?action=cart&amp;add=<?= $pId ?>" class="btn-action-icon" title="Thêm vào giỏ hàng" aria-label="Thêm vào giỏ">
-                <i class="bi bi-cart-plus"></i>
-            </a>
         </div>
     </div>
 

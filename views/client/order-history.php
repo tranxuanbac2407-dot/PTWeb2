@@ -47,7 +47,7 @@ function render_order_status_badge($status, $payMethod = 'cod', $payStatus = 'un
 function get_payment_name($method) {
     switch ($method) {
         case 'banking': return 'Chuyển khoản ngân hàng (QR Code)';
-        case 'momo':    return 'Ví điện tử MoMo';
+        case 'momo':    return 'Ví điện tử MoMo (đơn cũ)';
         case 'cod':
         default:        return 'Thanh toán khi nhận hàng (COD)';
     }

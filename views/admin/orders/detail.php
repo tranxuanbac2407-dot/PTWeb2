@@ -40,7 +40,7 @@ $isPaid = (($order['payment_status'] ?? 'unpaid') === 'paid') || ($isOnlinePayme
 
 $payMethodLabels = [
     'cod'     => 'Thanh toán khi nhận hàng (COD)',
-    'momo'    => 'Ví điện tử MoMo',
+    'momo'    => 'Ví điện tử MoMo (đơn cũ)',
     'banking' => 'Chuyển khoản ngân hàng (VietQR 24/7)',
     'vnpay'   => 'Cổng thanh toán VNPAY',
 ];
@@ -145,7 +145,7 @@ $payMethodLabels = [
                         </div>
                     <?php endif; ?>
 
-                    <?php if ($isOnlinePayment && !$isPaid && in_array($currStatus, ['pending', 'processing'], true)): ?>
+                    <?php if ($payMethod === 'banking' && !$isPaid && in_array($currStatus, ['pending', 'processing'], true)): ?>
                         <?php $isPendingConfirm = (($order['payment_status'] ?? '') === 'pending_confirm'); ?>
                         <!-- Khối hành động: Admin xác nhận thêm 1 bước khi tiền đã vào tài khoản -->
                         <div class="admin-payment-action-card p-3 mb-3 rounded-3 border <?= $isPendingConfirm ? 'border-info bg-info bg-opacity-10' : 'border-primary bg-primary bg-opacity-10' ?>">

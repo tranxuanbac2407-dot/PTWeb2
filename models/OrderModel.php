@@ -198,8 +198,15 @@ class OrderModel extends BaseModel
     {
         $userId = (int) ($orderData['user_id'] ?? 0);
         $phone  = $orderData['phone'] ?? null;
+        $paymentMethodInput = $orderData['payment_method'] ?? 'cod';
+        $paymentMethod = is_string($paymentMethodInput) ? trim($paymentMethodInput) : '';
 
-        if ($userId <= 0 || empty($cartItems) || !is_valid_phone($phone)) {
+        if (
+            $userId <= 0
+            || empty($cartItems)
+            || !is_valid_phone($phone)
+            || !in_array($paymentMethod, ['cod', 'banking'], true)
+        ) {
             return 0;
         }
 
@@ -216,7 +223,7 @@ class OrderModel extends BaseModel
             $statement->bindValue(':phone', $phone, PDO::PARAM_STR);
             $statement->bindValue(':shipping_address', trim($orderData['shipping_address'] ?? ''));
             $statement->bindValue(':total_amount', (float) ($orderData['total_amount'] ?? 0));
-            $statement->bindValue(':payment_method', trim($orderData['payment_method'] ?? 'cod'));
+            $statement->bindValue(':payment_method', $paymentMethod);
             $statement->bindValue(':order_status', 'pending');
 
             $statement->execute();
@@ -439,16 +446,31 @@ class OrderModel extends BaseModel
      * @param int $userId  ID người dùng sở hữu đơn
      * @param string $reason Lý do hoàn hàng
      * @param string|null $image Đường dẫn ảnh chụp sản phẩm còn tem mác
+     * @param string $accountNumber Số tài khoản nhận tiền hoàn
+     * @param string $bankName Tên ngân hàng nhận tiền hoàn
+     * @param string $accountHolder Tên chủ tài khoản nhận tiền hoàn
      * @return bool
      */
-    public function requestReturn($orderId, $userId, $reason, $image = null)
+    public function requestReturn($orderId, $userId, $reason, $image, $accountNumber, $bankName, $accountHolder)
     {
         $orderId = (int) $orderId;
         $userId  = (int) $userId;
         $reason  = trim((string) $reason);
         $image   = !empty($image) ? trim((string) $image) : null;
+        $accountNumber = is_string($accountNumber) ? $accountNumber : '';
+        $bankName = is_string($bankName) ? trim($bankName) : '';
+        $accountHolder = is_string($accountHolder) ? trim($accountHolder) : '';
 
-        if ($orderId <= 0 || $userId <= 0 || $reason === '') {
+        if (
+            $orderId <= 0
+            || $userId <= 0
+            || $reason === ''
+            || !preg_match('/\A[0-9]{6,30}\z/', $accountNumber)
+            || $bankName === ''
+            || mb_strlen($bankName) > 100
+            || $accountHolder === ''
+            || mb_strlen($accountHolder) > 100
+        ) {
             return false;
         }
 
@@ -464,34 +486,32 @@ class OrderModel extends BaseModel
         }
 
         try {
-            // Thử cập nhật trạng thái, lý do và ảnh chụp tem mác
-            $sql = 'UPDATE ' . $this->table . ' 
-                    SET order_status = :status, return_reason = :reason, return_image = :image 
-                    WHERE order_id = :id AND user_id = :user_id';
+            $sql = 'UPDATE ' . $this->table . '
+                    SET order_status = :status,
+                        return_reason = :reason,
+                        return_image = :image,
+                        refund_account_number = :account_number,
+                        refund_bank_name = :bank_name,
+                        refund_account_holder = :account_holder,
+                        refund_status = :refund_status
+                    WHERE order_id = :id
+                      AND user_id = :user_id
+                      AND order_status = \'completed\'';
             $statement = $this->pdo->prepare($sql);
             $statement->bindValue(':status', 'return_request');
             $statement->bindValue(':reason', $reason);
             $statement->bindValue(':image', $image);
+            $statement->bindValue(':account_number', $accountNumber);
+            $statement->bindValue(':bank_name', $bankName);
+            $statement->bindValue(':account_holder', $accountHolder);
+            $statement->bindValue(':refund_status', 'pending');
             $statement->bindValue(':id', $orderId, PDO::PARAM_INT);
             $statement->bindValue(':user_id', $userId, PDO::PARAM_INT);
+            $statement->execute();
 
-            return $statement->execute();
+            return $statement->rowCount() > 0;
         } catch (Throwable $e) {
-            // Fallback nếu cột return_image chưa có
-            try {
-                $sqlFallback = 'UPDATE ' . $this->table . ' 
-                                SET order_status = :status, return_reason = :reason 
-                                WHERE order_id = :id AND user_id = :user_id';
-                $statement = $this->pdo->prepare($sqlFallback);
-                $statement->bindValue(':status', 'return_request');
-                $statement->bindValue(':reason', $reason);
-                $statement->bindValue(':id', $orderId, PDO::PARAM_INT);
-                $statement->bindValue(':user_id', $userId, PDO::PARAM_INT);
-
-                return $statement->execute();
-            } catch (Throwable $e2) {
-                return false;
-            }
+            return false;
         }
     }
 
@@ -634,18 +654,20 @@ class OrderModel extends BaseModel
         try {
             if ($decision === 'reject') {
                 $sql = 'UPDATE ' . $this->table . ' '
-                     . 'SET order_status = :status, return_reject_reason = :reject_reason '
+                     . 'SET order_status = :status, return_reject_reason = :reject_reason, refund_status = :refund_status '
                      . 'WHERE order_id = :id AND order_status = \'return_request\'';
                 $statement = $this->pdo->prepare($sql);
                 $statement->bindValue(':status', $map[$decision]);
                 $statement->bindValue(':reject_reason', $rejectReason);
+                $statement->bindValue(':refund_status', 'not_applicable');
                 $statement->bindValue(':id', $orderId, PDO::PARAM_INT);
             } else {
                 $sql = 'UPDATE ' . $this->table . ' '
-                     . 'SET order_status = :status '
+                     . 'SET order_status = :status, refund_status = :refund_status '
                      . 'WHERE order_id = :id AND order_status = \'return_request\'';
                 $statement = $this->pdo->prepare($sql);
                 $statement->bindValue(':status', $map[$decision]);
+                $statement->bindValue(':refund_status', 'pending');
                 $statement->bindValue(':id', $orderId, PDO::PARAM_INT);
             }
             $statement->execute();
@@ -655,10 +677,11 @@ class OrderModel extends BaseModel
             // Fallback nếu chưa có cột return_reject_reason
             try {
                 $sqlFallback = 'UPDATE ' . $this->table . ' '
-                             . 'SET order_status = :status '
+                             . 'SET order_status = :status, refund_status = :refund_status '
                              . 'WHERE order_id = :id AND order_status = \'return_request\'';
                 $statement = $this->pdo->prepare($sqlFallback);
                 $statement->bindValue(':status', $map[$decision]);
+                $statement->bindValue(':refund_status', $decision === 'reject' ? 'not_applicable' : 'pending');
                 $statement->bindValue(':id', $orderId, PDO::PARAM_INT);
                 $statement->execute();
 
@@ -669,21 +692,49 @@ class OrderModel extends BaseModel
         }
     }
 
-    /**
-     * Hoàn tất hoàn hàng và ghi nhận đã hoàn tiền cho khách (cả COD và Online).
-     * Chỉ cộng lại tồn biến thể khi mọi dòng của đơn đều có variant_id hợp lệ.
-     *
-     * @param int         $orderId
-     * @param string|null $refundNote Ghi chú xác nhận hoàn tiền (hình thức, mã giao dịch,...)
-     * @return bool
-     */
-    public function completeReturn($orderId, $refundNote = null)
+    public function confirmReturnReceived($orderId, $adminId)
     {
-        $orderId    = (int) $orderId;
-        $refundNote = $refundNote !== null ? trim((string) $refundNote) : null;
-        if ($orderId <= 0) {
+        $orderId = (int) $orderId;
+        $adminId = (int) $adminId;
+        if ($orderId <= 0 || $adminId <= 0) {
             return false;
         }
+
+        try {
+            $sql = 'UPDATE ' . $this->table . '
+                    SET return_received_at = NOW(), return_received_by = :admin_id
+                    WHERE order_id = :id
+                      AND order_status = \'return_accepted\'
+                      AND return_received_at IS NULL';
+            $statement = $this->pdo->prepare($sql);
+            $statement->bindValue(':admin_id', $adminId, PDO::PARAM_INT);
+            $statement->bindValue(':id', $orderId, PDO::PARAM_INT);
+            $statement->execute();
+
+            return $statement->rowCount() > 0;
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
+     * Ghi nhận khoản hoàn tiền do Admin thực hiện ngoài hệ thống.
+     * Chỉ hoàn tất yêu cầu sau khi đã ghi nhận thu hồi hàng.
+     */
+    public function completeReturn($orderId, $refundMethod, $transactionId, $refundNote, $adminId)
+    {
+        $orderId = (int) $orderId;
+        $adminId = (int) $adminId;
+        $refundMethod = is_string($refundMethod) ? trim($refundMethod) : '';
+        $transactionId = is_string($transactionId) ? trim($transactionId) : '';
+        $refundNote = is_string($refundNote) ? trim($refundNote) : '';
+        $allowedMethods = ['bank_transfer', 'cash', 'other'];
+
+        if ($orderId <= 0 || $adminId <= 0 || !in_array($refundMethod, $allowedMethods, true) || mb_strlen($transactionId) > 100) {
+            return false;
+        }
+        $transactionId = $transactionId !== '' ? $transactionId : null;
+        $refundNote = $refundNote !== '' ? $refundNote : null;
 
         $items = $this->getOrderItems($orderId);
         if (empty($items)) {
@@ -701,18 +752,33 @@ class OrderModel extends BaseModel
             $variantQuantities[$variantId] = ($variantQuantities[$variantId] ?? 0) + (int) ($item['quantity'] ?? 0);
         }
 
-        $stockAttempted = false;
-
         try {
             $this->pdo->beginTransaction();
 
             $sql = 'UPDATE ' . $this->table . ' '
-                 . 'SET order_status = :status, payment_status = :p_status, refund_note = :refund_note, stock_restored = :restored '
-                 . 'WHERE order_id = :id AND order_status = \'return_accepted\' AND stock_restored = 0';
+                 . 'SET order_status = :status,
+                       payment_status = :p_status,
+                       refund_status = :refund_status,
+                       refund_method = :refund_method,
+                       refund_transaction_id = COALESCE(:transaction_id, refund_transaction_id),
+                       refund_note = COALESCE(:refund_note, refund_note),
+                       refund_confirmed_at = NOW(),
+                       refund_confirmed_by = :admin_id,
+                       stock_restored = :restored '
+                 . 'WHERE order_id = :id
+                       AND order_status = \'return_accepted\'
+                       AND return_received_at IS NOT NULL
+                       AND stock_restored = 0
+                       AND (refund_status IS NULL OR refund_status = \'pending\')
+                       AND (payment_status IS NULL OR payment_status <> \'refunded\')';
             $statement = $this->pdo->prepare($sql);
             $statement->bindValue(':status', 'returned');
             $statement->bindValue(':p_status', 'refunded');
+            $statement->bindValue(':refund_status', 'refunded');
+            $statement->bindValue(':refund_method', $refundMethod);
+            $statement->bindValue(':transaction_id', $transactionId);
             $statement->bindValue(':refund_note', $refundNote);
+            $statement->bindValue(':admin_id', $adminId, PDO::PARAM_INT);
             $statement->bindValue(':restored', $canRestock ? 1 : 0, PDO::PARAM_INT);
             $statement->bindValue(':id', $orderId, PDO::PARAM_INT);
             $statement->execute();
@@ -724,7 +790,6 @@ class OrderModel extends BaseModel
             }
 
             if ($canRestock) {
-                $stockAttempted = true;
                 $variantModel = new ProductVariantModel($this->getConnection());
                 foreach ($variantQuantities as $variantId => $quantity) {
                     if ($quantity <= 0) {
@@ -744,24 +809,7 @@ class OrderModel extends BaseModel
                 $this->pdo->rollBack();
             }
 
-            if ($stockAttempted) {
-                return false;
-            }
-
-            try {
-                $sqlFallback = 'UPDATE ' . $this->table . ' '
-                             . 'SET order_status = :status, payment_status = :p_status '
-                             . 'WHERE order_id = :id AND order_status = \'return_accepted\'';
-                $statement = $this->pdo->prepare($sqlFallback);
-                $statement->bindValue(':status', 'returned');
-                $statement->bindValue(':p_status', 'refunded');
-                $statement->bindValue(':id', $orderId, PDO::PARAM_INT);
-                $statement->execute();
-
-                return $statement->rowCount() > 0;
-            } catch (Throwable $e2) {
-                return false;
-            }
+            return false;
         }
     }
 
@@ -811,13 +859,13 @@ class OrderModel extends BaseModel
                     SET payment_status = :p_status, order_status = :o_status
                     WHERE order_id = :id
                       AND order_status = :current_status
-                      AND (payment_method IS NULL OR payment_method <> :cod)
+                      AND payment_method = :payment_method
                       AND (payment_status IS NULL OR payment_status IN (\'unpaid\', \'pending_confirm\'))';
             $statement = $this->pdo->prepare($sql);
             $statement->bindValue(':p_status', 'paid');
             $statement->bindValue(':o_status', 'processing');
             $statement->bindValue(':current_status', 'pending');
-            $statement->bindValue(':cod', 'cod');
+            $statement->bindValue(':payment_method', 'banking');
             $statement->bindValue(':id', $orderId, PDO::PARAM_INT);
             $statement->execute();
 
@@ -846,13 +894,13 @@ class OrderModel extends BaseModel
                     SET payment_status = :p_status, order_status = :o_status
                     WHERE order_id = :id
                       AND order_status = :current_status
-                      AND (payment_method IS NULL OR payment_method <> :cod)
+                      AND payment_method = :payment_method
                       AND (payment_status IS NULL OR payment_status IN (\'unpaid\', \'pending_confirm\'))';
             $statement = $this->pdo->prepare($sql);
             $statement->bindValue(':p_status', 'paid');
             $statement->bindValue(':o_status', 'shipping');
             $statement->bindValue(':current_status', 'processing');
-            $statement->bindValue(':cod', 'cod');
+            $statement->bindValue(':payment_method', 'banking');
             $statement->bindValue(':id', $orderId, PDO::PARAM_INT);
             $statement->execute();
 
@@ -864,11 +912,11 @@ class OrderModel extends BaseModel
                                 SET order_status = :o_status
                                 WHERE order_id = :id
                                   AND order_status = :current_status
-                                  AND (payment_method IS NULL OR payment_method <> :cod)';
+                                  AND payment_method = :payment_method';
                 $statement = $this->pdo->prepare($sqlFallback);
                 $statement->bindValue(':o_status', 'shipping');
                 $statement->bindValue(':current_status', 'processing');
-                $statement->bindValue(':cod', 'cod');
+                $statement->bindValue(':payment_method', 'banking');
                 $statement->bindValue(':id', $orderId, PDO::PARAM_INT);
                 $statement->execute();
 
@@ -933,7 +981,7 @@ class OrderModel extends BaseModel
                 'phone'            => '0912345678',
                 'shipping_address' => 'Tòa Keangnam, Mễ Trì, Cầu Giấy, Hà Nội',
                 'total_amount'     => 850000,
-                'payment_method'   => 'momo',
+                'payment_method'   => 'banking',
                 'order_status'     => 'shipping',
                 'order_date'       => '2026-11-16 09:15:00',
             ],

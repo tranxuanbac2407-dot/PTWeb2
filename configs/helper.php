@@ -1,5 +1,141 @@
 <?php
 
+if (!function_exists('cart_session_owner_key')) {
+    function cart_session_owner_key($owner)
+    {
+        if ($owner === 'guest') {
+            return 'guest';
+        }
+
+        if (is_int($owner)) {
+            $userId = $owner;
+        } elseif (is_string($owner) && ctype_digit($owner)) {
+            $userId = (int) $owner;
+        } else {
+            return null;
+        }
+
+        if ($userId <= 0) {
+            return null;
+        }
+
+        return (string) $userId;
+    }
+}
+
+if (!function_exists('cart_session_store_active')) {
+    function cart_session_store_active($owner, array $cart)
+    {
+        if ($owner === 'guest') {
+            $_SESSION['guest_cart'] = $cart;
+            return;
+        }
+
+        if (!isset($_SESSION['user_carts']) || !is_array($_SESSION['user_carts'])) {
+            $_SESSION['user_carts'] = [];
+        }
+
+        $_SESSION['user_carts'][$owner] = $cart;
+    }
+}
+
+if (!function_exists('cart_session_switch_owner')) {
+    function cart_session_switch_owner($userId = null, $mergeGuestCheckout = false)
+    {
+        $targetOwner = cart_session_owner_key($userId) ?? 'guest';
+        $ownerMarker = cart_session_owner_key($_SESSION['cart_owner_id'] ?? null);
+        $currentOwner = $ownerMarker;
+
+        if ($currentOwner === null) {
+            $currentUser = $_SESSION['user'] ?? null;
+            $currentUserId = is_array($currentUser) && is_scalar($currentUser['id'] ?? null)
+                ? (int) $currentUser['id']
+                : 0;
+            $currentOwner = $currentUserId > 0 ? (string) $currentUserId : 'guest';
+        }
+
+        $activeCart = isset($_SESSION['cart']) && is_array($_SESSION['cart'])
+            ? $_SESSION['cart']
+            : [];
+        if ($ownerMarker !== null || !empty($activeCart)) {
+            cart_session_store_active($currentOwner, $activeCart);
+        }
+        $guestCheckoutKeys = [];
+
+        if ($mergeGuestCheckout && $currentOwner === 'guest' && $targetOwner !== 'guest') {
+            $rawKeys = $_SESSION['checkout_items'] ?? [];
+            if (is_array($rawKeys)) {
+                foreach ($rawKeys as $rawKey) {
+                    if (is_scalar($rawKey) && array_key_exists((string) $rawKey, $activeCart)) {
+                        $guestCheckoutKeys[] = (string) $rawKey;
+                    }
+                }
+            }
+        }
+
+        if ($targetOwner === 'guest') {
+            $targetCart = $_SESSION['guest_cart'] ?? [];
+        } else {
+            if (!isset($_SESSION['user_carts']) || !is_array($_SESSION['user_carts'])) {
+                $_SESSION['user_carts'] = [];
+            }
+            $targetCart = $_SESSION['user_carts'][$targetOwner] ?? [];
+        }
+        if (!is_array($targetCart)) {
+            $targetCart = [];
+        }
+
+        $mergedKeys = [];
+        foreach (array_unique($guestCheckoutKeys) as $key) {
+            $guestItem = $activeCart[$key];
+            if (!is_array($guestItem)) {
+                continue;
+            }
+
+            $guestQuantity = (int) ($guestItem['quantity'] ?? 1);
+            if ($guestQuantity <= 0) {
+                continue;
+            }
+
+            if (isset($targetCart[$key]) && is_array($targetCart[$key])) {
+                $targetCart[$key]['quantity'] = (int) ($targetCart[$key]['quantity'] ?? 0) + $guestQuantity;
+            } else {
+                $targetCart[$key] = $guestItem;
+            }
+
+            $mergedKeys[] = $key;
+            unset($_SESSION['guest_cart'][$key]);
+        }
+
+        $_SESSION['cart'] = $targetCart;
+        $_SESSION['cart_owner_id'] = $targetOwner;
+
+        if ($currentOwner !== $targetOwner) {
+            unset($_SESSION['checkout_items'], $_SESSION['checkout_form_data'], $_SESSION['address_manual_allowed']);
+
+            if ($currentOwner !== 'guest' || $targetOwner === 'guest') {
+                unset($_SESSION['buy_now_item']);
+            }
+        }
+
+        if (!empty($mergedKeys)) {
+            $_SESSION['checkout_items'] = $mergedKeys;
+        }
+    }
+}
+
+if (!function_exists('cart_session_activate_current_owner')) {
+    function cart_session_activate_current_owner()
+    {
+        $user = $_SESSION['user'] ?? null;
+        $userId = is_array($user) && is_scalar($user['id'] ?? null)
+            ? (int) $user['id']
+            : 0;
+
+        cart_session_switch_owner($userId > 0 ? $userId : null);
+    }
+}
+
 if (!function_exists('is_valid_phone')) {
     function is_valid_phone($phone)
     {
